@@ -1,6 +1,93 @@
 import pool from '../config/db.js'
 
 /* ══════════════════════════════════════════════════════════
+   HELPERS
+══════════════════════════════════════════════════════════ */
+
+const responderError = (res, e, duplicado) => {
+  console.error('❌ zonificacion:', e)
+  if (e.code === '23505')
+    return res.status(409).json({ ok: false, message: duplicado ?? 'Ya existe un registro con esos datos.' })
+  res.status(500).json({
+    ok: false,
+    message: process.env.NODE_ENV === 'production' ? 'Error interno del servidor.' : e.message,
+  })
+}
+
+const aEntero = (v) => {
+  const n = Number(v)
+  return Number.isInteger(n) && n > 0 ? n : null
+}
+
+// Devuelve { texto } si el polígono es válido, o { error: { status, message } }
+const validarPoligono = async (geojson) => {
+  if (geojson?.type !== 'Polygon' || !Array.isArray(geojson.coordinates))
+    return { error: { status: 400, message: 'El polígono debe ser de tipo Polygon.' } }
+
+  const texto = JSON.stringify(geojson)
+  let fila
+  try {
+    const { rows } = await pool.query(
+      `SELECT ST_IsValid(g) AS valido, ST_IsValidReason(g) AS razon
+       FROM (SELECT ST_SetSRID(ST_GeomFromGeoJSON($1), 4326) AS g) t`,
+      [texto]
+    )
+    fila = rows[0]
+  } catch {
+    return { error: { status: 400, message: 'El GeoJSON enviado no es válido.' } }
+  }
+
+  if (!fila.valido)
+    return {
+      error: {
+        status: 422,
+        message: `El polígono no es válido: ${fila.razon}. Evita que los lados se crucen entre sí.`,
+      },
+    }
+  return { texto }
+}
+
+// Valida: polígono válido, dentro de la macro y sin solaparse con otras subzonas.
+// Devuelve null si todo está bien, o { status, message }.
+const validarSubzona = async ({ geojson, idMacro, excluirId = null }) => {
+  const poli = await validarPoligono(geojson)
+  if (poli.error) return poli.error
+
+  const { rows: macro } = await pool.query(
+    `SELECT
+       geometria_poligono IS NOT NULL AS tiene_geom,
+       CASE
+         WHEN geometria_poligono IS NULL THEN NULL
+         ELSE ST_CoveredBy(ST_SetSRID(ST_GeomFromGeoJSON($1), 4326), geometria_poligono)
+       END AS dentro
+     FROM zona_macro WHERE id_zona_macro = $2`,
+    [poli.texto, idMacro]
+  )
+  if (!macro.length) return { status: 404, message: 'Zona macro no encontrada.' }
+  if (macro[0].tiene_geom && macro[0].dentro === false)
+    return { status: 422, message: 'El polígono queda fuera del límite de la zona macro.' }
+
+  // Solapamiento real: los bordes que solo se tocan SÍ están permitidos
+  const { rows: solapadas } = await pool.query(
+    `SELECT codigo, nombre FROM subzona
+     WHERE id_zona_macro = $1
+       AND ($3::int IS NULL OR id_subzona <> $3::int)
+       AND geometria_poligono IS NOT NULL
+       AND ST_Intersects(geometria_poligono, ST_SetSRID(ST_GeomFromGeoJSON($2), 4326))
+       AND NOT ST_Touches(geometria_poligono, ST_SetSRID(ST_GeomFromGeoJSON($2), 4326))`,
+    [idMacro, poli.texto, excluirId]
+  )
+  if (solapadas.length > 0) {
+    const nombres = solapadas.map(s => `${s.codigo} ${s.nombre}`).join(', ')
+    return {
+      status: 422,
+      message: `El polígono se superpone con: ${nombres}. Las subzonas no pueden cruzarse.`,
+    }
+  }
+  return null
+}
+
+/* ══════════════════════════════════════════════════════════
    ZONAS MACRO
 ══════════════════════════════════════════════════════════ */
 
@@ -22,7 +109,7 @@ export const getZonasMacro = async (req, res) => {
     `)
     res.json({ ok: true, data: rows })
   } catch (e) {
-    res.status(500).json({ ok: false, message: e.message })
+    responderError(res, e)
   }
 }
 
@@ -30,38 +117,77 @@ export const crearZonaMacro = async (req, res) => {
   const { codigo, nombre, descripcion } = req.body
   if (!codigo?.trim() || !nombre?.trim())
     return res.status(400).json({ ok: false, message: 'Código y nombre son obligatorios.' })
+
+  const cod = codigo.trim().toUpperCase()
   try {
     const { rows } = await pool.query(
       `INSERT INTO zona_macro (codigo, nombre, descripcion, activo)
        VALUES ($1, $2, $3, true)
        RETURNING id_zona_macro, codigo, nombre, descripcion, activo`,
-      [codigo.trim().toUpperCase(), nombre.trim(), descripcion?.trim() ?? null]
+      [cod, nombre.trim(), descripcion?.trim() || null]
     )
     res.status(201).json({ ok: true, data: rows[0] })
   } catch (e) {
-    if (e.code === '23505')
-      return res.status(409).json({ ok: false, message: `El código ${codigo} ya existe.` })
-    res.status(500).json({ ok: false, message: e.message })
+    responderError(res, e, `El código ${cod} ya existe.`)
   }
 }
 
 export const actualizarGeometriaMacro = async (req, res) => {
-  const { id } = req.params
+  const id = aEntero(req.params.id)
   const { geojson } = req.body
+  if (!id) return res.status(400).json({ ok: false, message: 'ID inválido.' })
   if (!geojson)
     return res.status(400).json({ ok: false, message: 'Se requiere el GeoJSON del polígono.' })
+
   try {
+    const poli = await validarPoligono(geojson)
+    if (poli.error) return res.status(poli.error.status).json({ ok: false, message: poli.error.message })
+
+    // 1. No debe superponerse con otras zonas macro (tocarse en el borde sí vale)
+    const { rows: macrosSolapadas } = await pool.query(
+      `SELECT codigo, nombre FROM zona_macro
+       WHERE id_zona_macro <> $1
+         AND geometria_poligono IS NOT NULL
+         AND ST_Intersects(geometria_poligono, ST_SetSRID(ST_GeomFromGeoJSON($2), 4326))
+         AND NOT ST_Touches(geometria_poligono, ST_SetSRID(ST_GeomFromGeoJSON($2), 4326))`,
+      [id, poli.texto]
+    )
+    if (macrosSolapadas.length > 0) {
+      const nombres = macrosSolapadas.map(m => `${m.codigo} ${m.nombre}`).join(', ')
+      return res.status(422).json({
+        ok: false,
+        message: `El límite se superpone con otros sectores: ${nombres}.`,
+      })
+    }
+
+    // 2. Las subzonas que ya existen deben seguir dentro del nuevo límite
+    const { rows: fuera } = await pool.query(
+      `SELECT codigo, nombre FROM subzona
+       WHERE id_zona_macro = $1
+         AND geometria_poligono IS NOT NULL
+         AND NOT ST_CoveredBy(geometria_poligono, ST_SetSRID(ST_GeomFromGeoJSON($2), 4326))`,
+      [id, poli.texto]
+    )
+    if (fuera.length > 0) {
+      const nombres = fuera.map(s => `${s.codigo} ${s.nombre}`).join(', ')
+      return res.status(422).json({
+        ok: false,
+        message: `El nuevo límite deja fuera estas subzonas: ${nombres}.`,
+      })
+    }
+
     const { rowCount } = await pool.query(
       `UPDATE zona_macro
        SET geometria_poligono = ST_SetSRID(ST_GeomFromGeoJSON($1), 4326)
        WHERE id_zona_macro = $2`,
-      [JSON.stringify(geojson), id]
+      [poli.texto, id]
     )
     if (rowCount === 0)
       return res.status(404).json({ ok: false, message: 'Zona macro no encontrada.' })
+
     res.json({ ok: true, message: 'Geometría actualizada.' })
   } catch (e) {
-    res.status(500).json({ ok: false, message: e.message })
+    responderError(res, e)
   }
 }
 
@@ -92,145 +218,80 @@ export const getSubzonas = async (req, res) => {
     `)
     res.json({ ok: true, data: rows })
   } catch (e) {
-    res.status(500).json({ ok: false, message: e.message })
+    responderError(res, e)
   }
 }
 
 export const crearSubzona = async (req, res) => {
-  const { id_zona_macro, codigo, nombre, geojson } = req.body
+  const { codigo, nombre, geojson } = req.body
+  const idMacro = aEntero(req.body.id_zona_macro)
 
-  if (!id_zona_macro || !codigo?.trim() || !nombre?.trim() || !geojson)
+  if (!idMacro || !codigo?.trim() || !nombre?.trim() || !geojson)
     return res.status(400).json({ ok: false, message: 'Todos los campos son obligatorios.' })
 
+  const cod = codigo.trim().toUpperCase()
   try {
-    // 0. Validar que el polígono no se auto-intersecta (ej: reloj de arena)
-const { rows: validez } = await pool.query(
-  `SELECT ST_IsValid(ST_SetSRID(ST_GeomFromGeoJSON($1), 4326)) AS valido,
-          ST_IsValidReason(ST_SetSRID(ST_GeomFromGeoJSON($1), 4326)) AS razon`,
-  [JSON.stringify(geojson)]
-)
-if (!validez[0].valido) {
-  return res.status(422).json({
-    ok: false,
-    message: `El polígono no es válido: ${validez[0].razon}. Evita que los lados se crucen entre sí.`,
-  })
-}
+    const error = await validarSubzona({ geojson, idMacro })
+    if (error) return res.status(error.status).json({ ok: false, message: error.message })
 
-
-    // 1. Verificar ST_Within respecto a la macro
-    const { rows: macro } = await pool.query(
-      `SELECT
-         geometria_poligono IS NOT NULL AS tiene_geom,
-         CASE
-           WHEN geometria_poligono IS NULL THEN NULL
-           ELSE ST_Within(
-             ST_SetSRID(ST_GeomFromGeoJSON($1), 4326),
-             geometria_poligono
-           )
-         END AS dentro
-       FROM zona_macro WHERE id_zona_macro = $2`,
-      [JSON.stringify(geojson), id_zona_macro]
-    )
-    if (!macro.length)
-      return res.status(404).json({ ok: false, message: 'Zona macro no encontrada.' })
-    if (macro[0].tiene_geom && macro[0].dentro === false)
-      return res.status(422).json({ ok: false, message: 'El polígono queda fuera del límite de la zona macro.' })
-
-    // 2. Verificar solapamiento con otras subzonas de la misma macro
-    const { rows: solapadas } = await pool.query(
-      `SELECT codigo, nombre FROM subzona
-       WHERE id_zona_macro = $1
-         AND geometria_poligono IS NOT NULL
-         AND ST_Intersects(
-           geometria_poligono,
-           ST_SetSRID(ST_GeomFromGeoJSON($2), 4326)
-         )`,
-      [id_zona_macro, JSON.stringify(geojson)]
-    )
-    if (solapadas.length > 0) {
-      const nombres = solapadas.map(s => `${s.codigo} ${s.nombre}`).join(', ')
-      return res.status(422).json({
-        ok: false,
-        message: `El polígono se superpone con: ${nombres}. Las subzonas no pueden cruzarse.`,
-      })
-    }
-
-    // 3. Insertar
     await pool.query(
       `INSERT INTO subzona (id_zona_macro, codigo, nombre, estado, geometria_poligono)
        VALUES ($1, $2, $3, 'ACTIVA', ST_SetSRID(ST_GeomFromGeoJSON($4), 4326))`,
-      [id_zona_macro, codigo.trim(), nombre.trim(), JSON.stringify(geojson)]
+      [idMacro, cod, nombre.trim(), JSON.stringify(geojson)]
     )
-
     res.status(201).json({ ok: true, message: 'Subzona creada correctamente.' })
   } catch (e) {
-    res.status(500).json({ ok: false, message: e.message })
+    responderError(res, e, `El código ${cod} ya existe.`)
   }
 }
 
 export const editarSubzona = async (req, res) => {
-  const { id } = req.params
-  const { id_zona_macro, nombre, geojson } = req.body
+  const id = aEntero(req.params.id)
+  const idMacro = aEntero(req.body.id_zona_macro)
+  const { nombre, geojson } = req.body
 
-  if (!id_zona_macro || !nombre?.trim())
+  if (!id) return res.status(400).json({ ok: false, message: 'ID inválido.' })
+  if (!idMacro || !nombre?.trim())
     return res.status(400).json({ ok: false, message: 'Sector y nombre son obligatorios.' })
 
   try {
-    if (geojson) {
-  // 0. Polígono válido
-  const { rows: validez } = await pool.query(
-    `SELECT ST_IsValid(ST_SetSRID(ST_GeomFromGeoJSON($1), 4326)) AS valido,
-            ST_IsValidReason(ST_SetSRID(ST_GeomFromGeoJSON($1), 4326)) AS razon`,
-    [JSON.stringify(geojson)]
-  )
-  if (!validez[0].valido) {
-    return res.status(422).json({
-      ok: false,
-      message: `El polígono no es válido: ${validez[0].razon}. Evita que los lados se crucen entre sí.`,
-    })
-  }
-      // 1. ST_Within respecto a la macro
-      const { rows: macro } = await pool.query(
-        `SELECT
-           geometria_poligono IS NOT NULL AS tiene_geom,
-           CASE
-             WHEN geometria_poligono IS NULL THEN NULL
-             ELSE ST_Within(
-               ST_SetSRID(ST_GeomFromGeoJSON($1), 4326),
-               geometria_poligono
-             )
-           END AS dentro
-         FROM zona_macro WHERE id_zona_macro = $2`,
-        [JSON.stringify(geojson), id_zona_macro]
-      )
-      if (!macro.length)
-        return res.status(404).json({ ok: false, message: 'Zona macro no encontrada.' })
-      if (macro[0].tiene_geom && macro[0].dentro === false)
-        return res.status(422).json({ ok: false, message: 'El polígono queda fuera del límite de la zona macro.' })
+    const { rows: actual } = await pool.query(
+      `SELECT id_zona_macro,
+              CASE WHEN geometria_poligono IS NULL THEN NULL
+                   ELSE ST_AsGeoJSON(geometria_poligono)::json END AS geojson
+       FROM subzona WHERE id_subzona = $1`,
+      [id]
+    )
+    if (!actual.length)
+      return res.status(404).json({ ok: false, message: 'Subzona no encontrada.' })
 
-      // 2. Solapamiento — excluye la subzona que se está editando
-      const { rows: solapadas } = await pool.query(
-        `SELECT codigo, nombre FROM subzona
-         WHERE id_zona_macro = $1
-           AND id_subzona != $2
-           AND geometria_poligono IS NOT NULL
-           AND ST_Intersects(
-             geometria_poligono,
-             ST_SetSRID(ST_GeomFromGeoJSON($3), 4326)
-           )`,
-        [id_zona_macro, id, JSON.stringify(geojson)]
+    // Si no llega polígono nuevo pero cambió el sector, se valida la geometría actual
+    const cambioSector = actual[0].id_zona_macro !== idMacro
+    const geoAValidar  = geojson ?? (cambioSector ? actual[0].geojson : null)
+
+    if (geoAValidar) {
+      const error = await validarSubzona({ geojson: geoAValidar, idMacro, excluirId: id })
+      if (error) return res.status(error.status).json({ ok: false, message: error.message })
+    }
+        // Si se redibujó el polígono, los tachos activos deben seguir dentro
+    if (geojson) {
+      const { rows: tachosFuera } = await pool.query(
+        `SELECT codigo_visible FROM tacho
+         WHERE id_subzona = $1 AND activo = true
+           AND NOT ST_Covers(ST_SetSRID(ST_GeomFromGeoJSON($2), 4326), ubicacion_punto)`,
+        [id, JSON.stringify(geojson)]
       )
-      if (solapadas.length > 0) {
-        const nombres = solapadas.map(s => `${s.codigo} ${s.nombre}`).join(', ')
+      if (tachosFuera.length > 0) {
+        const codigos = tachosFuera.map(t => t.codigo_visible).join(', ')
         return res.status(422).json({
           ok: false,
-          message: `El polígono se superpone con: ${nombres}. Las subzonas no pueden cruzarse.`,
+          message: `El nuevo polígono deja fuera estos tachos: ${codigos}. Reubícalos o dalos de baja primero.`,
         })
       }
     }
 
-    // 3. Actualizar
-    const { rowCount } = await pool.query(
+
+    await pool.query(
       `UPDATE subzona
        SET id_zona_macro      = $1,
            nombre             = $2,
@@ -239,27 +300,48 @@ export const editarSubzona = async (req, res) => {
              ELSE ST_SetSRID(ST_GeomFromGeoJSON($3), 4326)
            END
        WHERE id_subzona = $4`,
-      [id_zona_macro, nombre.trim(), geojson ? JSON.stringify(geojson) : null, id]
+      [idMacro, nombre.trim(), geojson ? JSON.stringify(geojson) : null, id]
     )
-
-    if (rowCount === 0)
-      return res.status(404).json({ ok: false, message: 'Subzona no encontrada.' })
-
     res.json({ ok: true, message: 'Subzona actualizada correctamente.' })
   } catch (e) {
-    res.status(500).json({ ok: false, message: e.message })
+    responderError(res, e)
   }
 }
 
 export const cambiarEstadoSubzona = async (req, res) => {
-  const { id } = req.params
+  const id = aEntero(req.params.id)
   const { estado } = req.body
+  if (!id) return res.status(400).json({ ok: false, message: 'ID inválido.' })
   if (!['ACTIVA', 'INACTIVA'].includes(estado))
     return res.status(400).json({ ok: false, message: 'Estado inválido.' })
+
   try {
-    await pool.query(`UPDATE subzona SET estado = $1 WHERE id_subzona = $2`, [estado, id])
+        if (estado === 'INACTIVA') {
+      const { rows: uso } = await pool.query(
+        `SELECT
+           (SELECT COUNT(*)::int FROM tacho t
+             WHERE t.id_subzona = $1 AND t.activo = true) AS tachos,
+           (SELECT COUNT(*)::int FROM ruta_subzona rs
+             JOIN ruta_programada rp ON rp.id_ruta = rs.id_ruta
+             WHERE rs.id_subzona = $1 AND rp.activa = true) AS rutas`,
+        [id]
+      )
+      const { tachos, rutas } = uso[0]
+      if (tachos > 0 || rutas > 0)
+        return res.status(409).json({
+          ok: false,
+          message: `No se puede desactivar: tiene ${tachos} tacho(s) activo(s) y ${rutas} ruta(s) activa(s).`,
+        })
+    }
+
+    const { rowCount } = await pool.query(
+      `UPDATE subzona SET estado = $1 WHERE id_subzona = $2`,
+      [estado, id]
+    )
+    if (rowCount === 0)
+      return res.status(404).json({ ok: false, message: 'Subzona no encontrada.' })
     res.json({ ok: true, message: 'Estado actualizado.' })
   } catch (e) {
-    res.status(500).json({ ok: false, message: e.message })
+    responderError(res, e)
   }
 }
