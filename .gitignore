@@ -12,3 +12,6 @@ cat >> .gitignore <<'EOF'
 uploads/*
 !uploads/.gitkeep
 EOF
+!.env.example
+uploads/*
+!uploads/.gitkeep
