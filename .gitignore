@@ -15,3 +15,13 @@ EOF
 !.env.example
 uploads/*
 !uploads/.gitkeep
+
+# Archivos subidos
+backend/uploads/*
+!backend/uploads/.gitkeep
+
+# Ejemplo de variables
+!.env.example
+
+# Scripts locales
+backend/pruebas.mjs
