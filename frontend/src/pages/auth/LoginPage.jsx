@@ -2,6 +2,9 @@ import { useState } from 'react'
 import { useForm } from 'react-hook-form'
 import axios from 'axios'
 import logo from '../../assets/logo.png'
+import { rutaInicio } from '../../utils/roles'
+
+const BASE = (import.meta.env.VITE_API_URL ?? 'http://localhost:3001').replace(/\/api\/?$/, '') + '/api'
 
 export default function LoginPage() {
   const [cargando, setCargando] = useState(false)
@@ -12,13 +15,18 @@ export default function LoginPage() {
     setCargando(true)
     setError('')
     try {
-      const res = await axios.post('http://localhost:3001/api/auth/login', {
+      const res = await axios.post(`${BASE}/auth/login`, {
         correo: data.correo,
         password: data.password
       })
+      const destino = rutaInicio(res.data.usuario?.rol)
+      if (destino === '/login') {
+        setError('Tu rol aún no tiene un panel habilitado.')
+        return
+      }
       localStorage.setItem('token', res.data.token)
       localStorage.setItem('usuario', JSON.stringify(res.data.usuario))
-      window.location.href = '/usuarios'
+      window.location.href = destino
     } catch (err) {
       setError(err.response?.data?.mensaje || 'Error al iniciar sesión')
     } finally {
@@ -40,13 +48,12 @@ export default function LoginPage() {
       </div>
 
       {/* Panel izquierdo */}
-<div className="hidden md:flex w-1/2 flex-col items-center justify-center gap-4 px-12 relative z-10">
-  <img src={logo} alt="SIGER Logo" className="w-52 object-contain drop-shadow-lg" />
-  <p className="text-white/60 text-center text-sm leading-relaxed max-w-xs">
-    Sistema Integrado de Gestión de<br />Residuos Sólidos
-  </p>
-</div>
-
+      <div className="hidden md:flex w-1/2 flex-col items-center justify-center gap-4 px-12 relative z-10">
+        <img src={logo} alt="SIGER Logo" className="w-52 object-contain drop-shadow-lg" />
+        <p className="text-white/60 text-center text-sm leading-relaxed max-w-xs">
+          Sistema Integrado de Gestión de<br />Residuos Sólidos
+        </p>
+      </div>
 
       {/* Panel derecho */}
       <div className="flex w-full md:w-1/2 items-center justify-center px-6 py-12 relative z-10">
@@ -67,7 +74,6 @@ export default function LoginPage() {
 
           <form onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-5">
 
-            {/* Campo correo */}
             <div>
               <input
                 type="text"
@@ -82,7 +88,6 @@ export default function LoginPage() {
               )}
             </div>
 
-            {/* Campo contraseña */}
             <div>
               <input
                 type="password"
@@ -97,21 +102,18 @@ export default function LoginPage() {
               )}
             </div>
 
-            {/* Error general */}
             {error && (
               <div className="bg-red-50 border border-red-200 rounded-lg px-4 py-2">
                 <p className="text-red-500 text-sm text-center">{error}</p>
               </div>
             )}
 
-            {/* Link olvidé contraseña */}
             <div className="text-right -mt-2">
               <a href="#" className="text-green-500 text-sm hover:underline">
                 ¿Olvidaste tu contraseña?
               </a>
             </div>
 
-            {/* Botón */}
             <button
               type="submit"
               disabled={cargando}

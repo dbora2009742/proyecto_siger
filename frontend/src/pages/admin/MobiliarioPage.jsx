@@ -1,5 +1,5 @@
-import { useEffect, useState, useCallback, useRef } from 'react'
-import { MapContainer, TileLayer, Polygon, Marker, Popup, useMapEvents, useMap } from 'react-leaflet'
+import { useEffect, useState, useCallback, useMemo, useRef } from 'react'
+import { MapContainer, TileLayer, Polygon, Marker, Popup, ZoomControl, useMapEvents, useMap } from 'react-leaflet'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import { QRCodeSVG } from 'qrcode.react'
@@ -13,7 +13,7 @@ L.Icon.Default.mergeOptions({
   shadowUrl:     'https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png',
 })
 
-/* ── colores e íconos ── */
+/* ── colores e íconos (con caché para no recrearlos en cada render) ── */
 const COLORES_TIPO = {
   ORGANICO:   '#16a34a',
   INORGANICO: '#2563eb',
@@ -22,7 +22,10 @@ const COLORES_TIPO = {
   GENERAL:    '#64748b',
 }
 
+const cacheIconos = {}
 const crearIconoTacho = (tipo, esNuevo = false) => {
+  const clave = `${tipo}-${esNuevo}`
+  if (cacheIconos[clave]) return cacheIconos[clave]
   const color = esNuevo ? '#00b488' : (COLORES_TIPO[tipo] ?? '#64748b')
   const svg = `
     <svg xmlns="http://www.w3.org/2000/svg" width="32" height="42" viewBox="0 0 32 42">
@@ -32,7 +35,10 @@ const crearIconoTacho = (tipo, esNuevo = false) => {
       <circle fill="white" cx="16" cy="16" r="7"/>
       <text x="16" y="20" text-anchor="middle" font-size="9" font-weight="800" fill="${color}">♻</text>
     </svg>`
-  return L.divIcon({ html: svg, className: '', iconSize: [32, 42], iconAnchor: [16, 42], popupAnchor: [0, -44] })
+  cacheIconos[clave] = L.divIcon({
+    html: svg, className: '', iconSize: [32, 42], iconAnchor: [16, 42], popupAnchor: [0, -44],
+  })
+  return cacheIconos[clave]
 }
 
 /* ── labels ── */
@@ -50,7 +56,7 @@ const LABEL_EST_OP = {
 }
 const LABEL_EST_FIS = { BUENO: 'Bueno', DETERIORADO: 'Deteriorado', DAÑADO: 'Dañado' }
 
-/* ── capacidad por defecto según tipo (para el payload al backend) ── */
+/* ── capacidad sugerida al CREAR (al editar se conserva la real) ── */
 const CAP_DEFAULT = {
   ORGANICO: 1100, INORGANICO: 240, RECICLABLE: 240,
   PELIGROSO: 120, GENERAL: 240,
@@ -58,9 +64,39 @@ const CAP_DEFAULT = {
 
 const QR_BASE_URL = 'https://siger.tambopata.gob.pe/reporte/'
 
+const LABEL = 'text-[10px] font-bold text-slate-500 uppercase tracking-wide'
+const INPUT =
+  'mt-1 w-full border border-slate-200 rounded-lg px-3 py-2.5 text-base sm:text-sm bg-white focus:outline-none focus:ring-2 focus:ring-emerald-400'
+
+const esMovil = () => window.matchMedia('(max-width: 1023px)').matches
+
+/* ── Punto dentro de polígono (ray casting). ring = [[lng, lat], ...] ── */
+function puntoEnPoligono(lat, lng, geojson) {
+  const ring = geojson?.coordinates?.[0]
+  if (!ring?.length) return false
+  let dentro = false
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, yi] = ring[i]
+    const [xj, yj] = ring[j]
+    if ((yi > lat) !== (yj > lat) && lng < ((xj - xi) * (lat - yi)) / (yj - yi) + xi)
+      dentro = !dentro
+  }
+  return dentro
+}
+
 /* ══════════════════════════════════════════════════════════
-   Sub-componentes
+   Sub-componentes del mapa
 ══════════════════════════════════════════════════════════ */
+function AjustarTamano() {
+  const map = useMap()
+  useEffect(() => {
+    const ro = new ResizeObserver(() => map.invalidateSize())
+    ro.observe(map.getContainer())
+    return () => ro.disconnect()
+  }, [map])
+  return null
+}
+
 function ZoomASubzona({ coords }) {
   const map = useMap()
   useEffect(() => {
@@ -75,25 +111,36 @@ function CapturaClic({ modoCaptura, onClic }) {
   return null
 }
 
-function BotonGeolocalizacion({ onUbicar }) {
+function BotonGeolocalizacion({ onUbicar, onError }) {
   const map = useMap()
+  const ref = useRef(null)
+
+  // Evita que el clic del botón llegue al mapa y cree un pin fantasma
+  useEffect(() => {
+    if (ref.current) {
+      L.DomEvent.disableClickPropagation(ref.current)
+      L.DomEvent.disableScrollPropagation(ref.current)
+    }
+  }, [])
+
   const handleClick = () => {
-    if (!navigator.geolocation) return alert('Tu navegador no soporta geolocalización.')
+    if (!navigator.geolocation) return onError('Tu navegador no soporta geolocalización.')
     navigator.geolocation.getCurrentPosition(
       ({ coords: { latitude, longitude } }) => {
         map.setView([latitude, longitude], 18)
         onUbicar({ lat: latitude, lng: longitude })
       },
-      () => alert('No se pudo obtener la ubicación. Verifica los permisos del navegador.')
+      () => onError('No se pudo obtener la ubicación. Revisa los permisos (en celular se requiere HTTPS).')
     )
   }
+
   return (
     <div className="leaflet-top leaflet-right" style={{ marginTop: 80 }}>
-      <div className="leaflet-control leaflet-bar">
+      <div ref={ref} className="leaflet-control leaflet-bar">
         <button
           onClick={handleClick}
           title="Ubicar mi posición actual"
-          style={{ width: 34, height: 34, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'white', border: 'none', cursor: 'pointer', fontSize: 18 }}
+          style={{ width: 40, height: 40, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'white', border: 'none', cursor: 'pointer', fontSize: 18 }}
         >🎯</button>
       </div>
     </div>
@@ -109,7 +156,7 @@ export default function MobiliarioPage() {
   const [subzonaSelId, setSubzonaSelId] = useState('')
   const [modoCaptura,  setModoCaptura]  = useState(false)
   const [pinPos,       setPinPos]       = useState(null)
-  const [pinDentro,    setPinDentro]    = useState(null)
+  const [pinMovido,    setPinMovido]    = useState(false)
   const [form,         setForm]         = useState(null)
   const [editando,     setEditando]     = useState(null)
   const [cargando,     setCargando]     = useState(false)
@@ -117,171 +164,150 @@ export default function MobiliarioPage() {
   const [exito,        setExito]        = useState('')
   const [filtroBusq,   setFiltroBusq]   = useState('')
   const [filtroTipo,   setFiltroTipo]   = useState('')
-  const [qrGuardado,   setQrGuardado]   = useState(null)   // { uuid, codigo_visible, tacho }
-  const markerRef = useRef(null)
+  const [qrVista,      setQrVista]      = useState(null) // { uuid, codigo_visible, nuevo }
 
-  useEffect(() => { cargarDatos() }, [])
+  const panelRef  = useRef(null)
+  const qrWrapRef = useRef(null)
 
-  const cargarDatos = async () => {
+  const cargarDatos = useCallback(async () => {
     try {
       const [rT, rS] = await Promise.all([getTachos(), getSubzonas()])
       setTachos(rT.data)
       setSubzonas(rS.data)
     } catch (e) { setError(e.message) }
+  }, [])
+
+  useEffect(() => { cargarDatos() }, [cargarDatos])
+
+  const irAlPanel = () => {
+    if (!esMovil()) return
+    setTimeout(() => panelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80)
   }
 
+  /* ── subzona elegida para ver (zoom) ── */
   const subzonaActual = subzonas.find(s => String(s.id_subzona) === String(subzonaSelId))
-  const coordsSubzona = subzonaActual?.geojson?.coordinates?.[0]?.map(([lng, lat]) => [lat, lng]) ?? []
+  const coordsSubzona = useMemo(
+    () => subzonaActual?.geojson?.coordinates?.[0]?.map(([lng, lat]) => [lat, lng]) ?? [],
+    [subzonaActual]
+  )
 
-  /* ── subzona detectada por el pin (búsqueda client-side para mostrar en form) ── */
-  const subzonaDelPin = pinPos
-    ? subzonas.find(s => {
-        const coords = s.geojson?.coordinates?.[0]?.map(([lng, lat]) => [lat, lng]) ?? []
-        if (!coords.length) return false
-        return L.polygon(coords).getBounds().contains(L.latLng(pinPos.lat, pinPos.lng))
-      })
-    : null
+  /* ── subzona detectada por el pin (misma regla que el backend: activa, menor id) ── */
+  const subzonaDelPin = useMemo(() => {
+    if (!pinPos) return null
+    return [...subzonas]
+      .filter(s => s.estado === 'ACTIVA' && s.geojson)
+      .sort((a, b) => a.id_subzona - b.id_subzona)
+      .find(s => puntoEnPoligono(pinPos.lat, pinPos.lng, s.geojson)) ?? null
+  }, [pinPos, subzonas])
 
-  /* ── verificar si el pin cae dentro de alguna subzona ── */
-  const verificarPinEnSubzona = useCallback((latlng) => {
-    const dentro = subzonas.some(s => {
-      const coords = s.geojson?.coordinates?.[0]?.map(([lng, lat]) => [lat, lng]) ?? []
-      if (!coords.length) return false
-      return L.polygon(coords).getBounds().contains(L.latLng(latlng.lat, latlng.lng))
-    })
-    setPinDentro(dentro)
-    return dentro
-  }, [subzonas])
+  const tachoEditado = editando ? tachos.find(t => t.id_tacho === editando) : null
+
+  // Al editar sin mover el pin no se revalida la ubicación (el backend tampoco)
+  const pinDentro = !pinPos ? null : (editando && !pinMovido ? true : !!subzonaDelPin)
+
+  const subzonaMostrada = editando && !pinMovido && tachoEditado
+    ? { codigo: tachoEditado.subzona_codigo, nombre: tachoEditado.subzona_nombre }
+    : subzonaDelPin
 
   const formInicial = () => ({
     codigo_visible:       '',
     tipo_tacho:           'ORGANICO',
+    capacidad_litros:     String(CAP_DEFAULT.ORGANICO),
     estado_fisico:        'BUENO',
     estado_operativo:     'OPERATIVO',
     direccion_referencia: '',
   })
 
+  const cerrarForm = () => {
+    setForm(null); setPinPos(null); setPinMovido(false)
+    setEditando(null); setModoCaptura(false); setError('')
+  }
+
+  const ponerPin = useCallback((latlng) => {
+    setPinPos({ lat: latlng.lat, lng: latlng.lng })
+    setPinMovido(true)
+    if (!panelRef.current) irAlPanel()
+  }, [])
+
   /* ── clic en mapa ── */
   const handleClicMapa = useCallback((latlng) => {
-    setPinPos({ lat: latlng.lat, lng: latlng.lng })
-    verificarPinEnSubzona(latlng)
+    ponerPin(latlng)
     setForm(f => f ?? formInicial())
     setEditando(null)
     setError('')
-  }, [verificarPinEnSubzona])
+  }, [ponerPin])
 
   /* ── guardar ── */
   const handleGuardar = async () => {
-    if (!form.codigo_visible.trim()) return setError('El código visible es obligatorio.')
-    if (!pinPos && !editando)        return setError('Haz clic en el mapa para fijar la ubicación.')
+    const codigo = form.codigo_visible.trim()
+    const capacidad = Number(form.capacidad_litros)
+    if (!codigo)                   return setError('El código visible es obligatorio.')
+    if (codigo.length > 20)        return setError('El código admite máximo 20 caracteres.')
+    if (!Number.isInteger(capacidad) || capacidad <= 0)
+                                   return setError('La capacidad debe ser un entero mayor a 0.')
+    if (!pinPos)                   return setError('Toca el mapa para fijar la ubicación.')
+
     setCargando(true)
     setError('')
     try {
       const payload = {
-        ...form,
-        capacidad_litros: CAP_DEFAULT[form.tipo_tacho] ?? 240,
-        ...(pinPos ? { lat: pinPos.lat, lng: pinPos.lng } : {}),
+        codigo_visible:       codigo,
+        tipo_tacho:           form.tipo_tacho,
+        capacidad_litros:     capacidad,
+        estado_fisico:        form.estado_fisico,
+        estado_operativo:     form.estado_operativo,
+        direccion_referencia: form.direccion_referencia.trim() || null,
+        // Al editar solo se envían coordenadas si el pin se movió
+        ...(!editando || pinMovido ? { lat: pinPos.lat, lng: pinPos.lng } : {}),
       }
       if (editando) {
         await editarTacho(editando, payload)
         setExito('Tacho actualizado correctamente.')
-        setQrGuardado(null)
       } else {
         const res = await crearTacho(payload)
-        setQrGuardado({ uuid: res.data?.codigo_qr, codigo_visible: form.codigo_visible })
+        setQrVista({
+          uuid: res.data?.codigo_qr,
+          codigo_visible: res.data?.codigo_visible ?? codigo.toUpperCase(),
+          nuevo: true,
+        })
         setExito('Tacho registrado y QR generado correctamente.')
       }
-      setPinPos(null); setPinDentro(null); setForm(null)
-      setEditando(null); setModoCaptura(false)
+      cerrarForm()
       await cargarDatos()
     } catch (e) { setError(e.message) }
     finally { setCargando(false) }
   }
 
-  /* ── imprimir QR ── */
-  const imprimirQR = (tacho) => {
-    const url = `${QR_BASE_URL}${tacho.codigo_qr}`
-    const win = window.open('', '_blank', 'width=620,height=720')
-    win.document.write(`<!DOCTYPE html>
-<html lang="es">
-<head>
-  <meta charset="UTF-8"/>
-  <title>QR – ${tacho.codigo_visible}</title>
-  <style>
-    *{margin:0;padding:0;box-sizing:border-box}
-    body{font-family:'Segoe UI',sans-serif;display:flex;align-items:center;
-         justify-content:center;min-height:100vh;background:#fff}
-    .card{width:340px;border:2px solid #00b488;border-radius:16px;
-          padding:28px 24px;text-align:center;
-          box-shadow:0 4px 24px rgba(0,180,136,.15)}
-    .logo{font-size:12px;font-weight:700;color:#00b488;letter-spacing:.05em;margin-bottom:2px}
-    .municipio{font-size:10px;color:#64748b;margin-bottom:18px}
-    .qr-wrap{background:#f0fdf4;border-radius:12px;padding:16px;
-             display:inline-block;margin-bottom:18px}
-    .qr-wrap img{width:180px;height:180px}
-    .codigo{font-size:24px;font-weight:900;color:#0f172a;
-            letter-spacing:.08em;margin-bottom:6px}
-    .tipo{display:inline-block;background:#d1fae5;color:#065f46;
-          font-size:11px;font-weight:700;padding:3px 12px;
-          border-radius:999px;margin-bottom:16px}
-    .datos{font-size:11px;color:#475569;line-height:1.9;text-align:left}
-    .datos strong{color:#0f172a}
-    .uuid{font-family:monospace;font-size:9px;color:#94a3b8;
-          margin-top:16px;word-break:break-all}
-    .footer{margin-top:14px;font-size:10px;color:#94a3b8}
-    @media print{body{background:#fff}.card{box-shadow:none}@page{margin:10mm}}
-  </style>
-</head>
-<body>
-  <div class="card">
-    <div class="logo">🌿 SIGER · MUNICIPALIDAD PROVINCIAL DE TAMBOPATA</div>
-    <div class="municipio">Sistema de Gestión de Residuos Sólidos Municipales</div>
-    <div class="qr-wrap">
-      <img src="https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(url)}&color=0f172a&bgcolor=f0fdf4&qzone=1" alt="QR"/>
-    </div>
-    <div class="codigo">${tacho.codigo_visible}</div>
-    <div class="tipo">${LABEL_TIPO[tacho.tipo_tacho]}</div>
-    <div class="datos">
-      <p><strong>Subzona:</strong> ${tacho.subzona_codigo} – ${tacho.subzona_nombre}</p>
-      <p><strong>Zona Macro:</strong> ${tacho.zona_macro_nombre ?? '—'}</p>
-      <p><strong>Coordenadas:</strong> ${Number(tacho.lat).toFixed(6)}, ${Number(tacho.lng).toFixed(6)}</p>
-      ${tacho.direccion_referencia ? `<p><strong>Referencia:</strong> ${tacho.direccion_referencia}</p>` : ''}
-    </div>
-    <div class="uuid">UUID: ${tacho.codigo_qr}</div>
-    <div class="footer">Escanea para reportar incidencias · Puerto Maldonado, Madre de Dios</div>
-  </div>
-  <script>window.onload=()=>window.print()<\/script>
-</body>
-</html>`)
-    win.document.close()
-  }
-
-  /* ── descargar QR PNG desde modal ── */
-  const descargarQR = (uuid, codigoVisible) => {
-    const svg = document.getElementById(`qr-modal-${uuid}`)
-    if (!svg) return
-    const svgData = new XMLSerializer().serializeToString(svg)
-    const canvas  = document.createElement('canvas')
-    canvas.width  = 200; canvas.height = 200
+  /* ── QR: descargar PNG (640 px, fondo blanco) ── */
+  const descargarQR = () => {
+    const svg = qrWrapRef.current?.querySelector('svg')
+    if (!svg || !qrVista) return
+    const data = new XMLSerializer().serializeToString(svg)
     const img = new Image()
     img.onload = () => {
-      canvas.getContext('2d').drawImage(img, 0, 0)
+      const canvas = document.createElement('canvas')
+      canvas.width = 640; canvas.height = 640
+      const ctx = canvas.getContext('2d')
+      ctx.fillStyle = '#ffffff'
+      ctx.fillRect(0, 0, 640, 640)
+      ctx.drawImage(img, 40, 40, 560, 560)
       const a = document.createElement('a')
-      a.download = `QR-${codigoVisible}.png`
+      a.download = `QR-${qrVista.codigo_visible}.png`
       a.href = canvas.toDataURL('image/png')
       a.click()
     }
-    img.src = 'data:image/svg+xml;base64,' + btoa(unescape(encodeURIComponent(svgData)))
+    img.src = 'data:image/svg+xml;base64,' + btoa(unescape(encodeURIComponent(data)))
   }
 
-  /* ── editar desde tabla ── */
+  /* ── editar ── */
   const abrirEdicion = (t) => {
     setEditando(t.id_tacho)
-    setPinPos({ lat: t.lat, lng: t.lng })
-    setPinDentro(true)
+    setPinPos({ lat: Number(t.lat), lng: Number(t.lng) })
+    setPinMovido(false)
     setForm({
       codigo_visible:       t.codigo_visible,
       tipo_tacho:           t.tipo_tacho,
+      capacidad_litros:     String(t.capacidad_litros),
       estado_fisico:        t.estado_fisico,
       estado_operativo:     t.estado_operativo,
       direccion_referencia: t.direccion_referencia ?? '',
@@ -289,21 +315,23 @@ export default function MobiliarioPage() {
     setModoCaptura(false)
     setError('')
     setSubzonaSelId(String(t.id_subzona))
+    irAlPanel()
   }
 
   /* ── baja ── */
-  const handleBaja = async (id) => {
-    if (!confirm('¿Dar de baja este tacho? Esta acción es irreversible.')) return
+  const handleBaja = async (t) => {
+    if (!confirm(`¿Dar de baja el tacho ${t.codigo_visible}?\n\nDejará de aparecer en el inventario y no podrás reactivarlo desde aquí. Su código quedará reservado.`)) return
     try {
-      await darBajaTacho(id)
+      await darBajaTacho(t.id_tacho)
       setExito('Tacho dado de baja.')
+      if (editando === t.id_tacho) cerrarForm()
       await cargarDatos()
     } catch (e) { setError(e.message) }
   }
 
   /* ── tabla filtrada ── */
   const tachosFiltrados = tachos.filter(t => {
-    const q = filtroBusq.toLowerCase()
+    const q = filtroBusq.trim().toLowerCase()
     const matchBusq = !q ||
       t.codigo_visible.toLowerCase().includes(q) ||
       t.subzona_nombre?.toLowerCase().includes(q) ||
@@ -313,35 +341,48 @@ export default function MobiliarioPage() {
 
   const badgeOp = (e) => {
     const cfg = { OPERATIVO: 'bg-emerald-100 text-emerald-700', FUERA_DE_SERVICIO: 'bg-red-100 text-red-700', EN_MANTENIMIENTO: 'bg-amber-100 text-amber-700' }
-    return <span className={`px-2 py-0.5 rounded-full text-xs font-semibold ${cfg[e] ?? ''}`}>{LABEL_EST_OP[e]}</span>
+    return <span className={`px-2 py-0.5 rounded-full text-xs font-semibold whitespace-nowrap ${cfg[e] ?? ''}`}>{LABEL_EST_OP[e]}</span>
   }
   const badgeTipo = (t) => {
     const cfg = { ORGANICO: 'bg-green-100 text-green-700', INORGANICO: 'bg-blue-100 text-blue-700', RECICLABLE: 'bg-cyan-100 text-cyan-700', PELIGROSO: 'bg-red-100 text-red-700', GENERAL: 'bg-slate-100 text-slate-600' }
-    return <span className={`px-2 py-0.5 rounded-full text-xs font-semibold ${cfg[t] ?? ''}`}>{LABEL_TIPO[t]}</span>
+    return <span className={`px-2 py-0.5 rounded-full text-xs font-semibold whitespace-nowrap ${cfg[t] ?? ''}`}>{LABEL_TIPO[t]}</span>
   }
+
+  // Datos completos del tacho que se muestra en el modal QR (si ya está cargado)
+  const tachoQR = qrVista ? tachos.find(t => t.codigo_qr === qrVista.uuid) : null
 
   /* ══════════════════════════════════════════════════════════
      RENDER
   ══════════════════════════════════════════════════════════ */
   return (
-    <div className="min-h-screen bg-slate-100 px-6 pt-2 pb-1.2 space-y-6">
+    <div className="min-h-screen bg-slate-100 px-3 sm:px-6 pt-2 pb-6 space-y-4 sm:space-y-6">
+
+      {/* Estilos de impresión: solo se imprime la etiqueta del QR */}
+      <style>{`
+        @media print {
+          body * { visibility: hidden !important; }
+          #etiqueta-qr, #etiqueta-qr * { visibility: visible !important; }
+          #etiqueta-qr { position: fixed !important; left: 50%; top: 15mm; transform: translateX(-50%); box-shadow: none !important; }
+          @page { margin: 10mm; }
+        }
+      `}</style>
 
       {/* ── Encabezado ── */}
-      <div className="bg-gradient-to-r from-emerald-50 to-teal-50 border border-emerald-100 rounded-2xl px-6 py-5 flex items-center justify-between">
-        <div className="flex items-center gap-4">
-          <div className="w-12 h-12 rounded-xl bg-teal-100 flex items-center justify-center text-2xl">🗑️</div>
-          <div>
-            <h1 className="text-lg font-extrabold text-slate-800">Tachos y Mobiliario Georreferenciado</h1>
-            <p className="text-sm text-slate-500">Fijación de coordenadas en vía pública · UUID automático · CU-CAT-02</p>
+      <div className="bg-gradient-to-r from-emerald-50 to-teal-50 border border-emerald-100 rounded-2xl px-4 sm:px-6 py-4 sm:py-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex items-center gap-3 sm:gap-4">
+          <div className="w-12 h-12 rounded-xl bg-teal-100 flex items-center justify-center text-2xl shrink-0">🗑️</div>
+          <div className="min-w-0">
+            <h1 className="text-base sm:text-lg font-extrabold text-slate-800">Tachos y Mobiliario Georreferenciado</h1>
+            <p className="text-xs sm:text-sm text-slate-500">Fijación de coordenadas en vía pública · UUID automático · CU-CAT-02</p>
           </div>
         </div>
-        <div className="flex items-center gap-3">
-          <span className="bg-emerald-100 text-emerald-700 text-xs font-bold px-3 py-1.5 rounded-full">
+        <div className="flex items-center justify-between sm:justify-end gap-3">
+          <span className="bg-emerald-100 text-emerald-700 text-xs font-bold px-3 py-1.5 rounded-full whitespace-nowrap">
             ● Activos: {tachos.length}
           </span>
           <button
-            onClick={() => { setModoCaptura(true); setForm(null); setPinPos(null); setPinDentro(null); setError('') }}
-            className="flex items-center gap-2 bg-[#00b488] hover:bg-emerald-600 text-white font-bold px-4 py-2.5 rounded-xl transition-colors text-sm"
+            onClick={() => { setModoCaptura(true); setForm(null); setPinPos(null); setPinMovido(false); setEditando(null); setError(''); if (esMovil()) window.scrollTo({ top: 0, behavior: 'smooth' }) }}
+            className="flex items-center justify-center gap-2 bg-[#00b488] hover:bg-emerald-600 text-white font-bold px-4 py-3 sm:py-2.5 rounded-xl transition-colors text-sm"
           >
             <span className="text-lg leading-none">+</span> Registrar Tacho
           </button>
@@ -349,183 +390,207 @@ export default function MobiliarioPage() {
       </div>
 
       {/* ── Alertas ── */}
-      {error && <div className="bg-red-50 border border-red-200 text-red-700 rounded-xl px-4 py-3 text-sm flex justify-between"><span>⚠️ {error}</span><button onClick={() => setError('')}>✕</button></div>}
-      {exito && <div className="bg-emerald-50 border border-emerald-200 text-emerald-700 rounded-xl px-4 py-3 text-sm flex justify-between"><span>✅ {exito}</span><button onClick={() => setExito('')}>✕</button></div>}
+      {error && !form && (
+        <div className="bg-red-50 border border-red-200 text-red-700 rounded-xl px-4 py-3 text-sm flex justify-between gap-3">
+          <span>⚠️ {error}</span><button onClick={() => setError('')} className="shrink-0">✕</button>
+        </div>
+      )}
+      {exito && (
+        <div className="bg-emerald-50 border border-emerald-200 text-emerald-700 rounded-xl px-4 py-3 text-sm flex justify-between gap-3">
+          <span>✅ {exito}</span><button onClick={() => setExito('')} className="shrink-0">✕</button>
+        </div>
+      )}
 
-      {/* ── Modal QR post-guardado ── */}
-      {qrGuardado && (
-        <div className="fixed inset-0 bg-black/40 z-[9999] flex items-center justify-center">
-          <div className="bg-white rounded-2xl shadow-2xl p-8 flex flex-col items-center gap-5 w-80">
-            <div className="text-center">
+      {/* ── Modal QR (post-guardado o desde la lista) ── */}
+      {qrVista && (
+        <div className="fixed inset-0 bg-black/40 z-[9999] flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white rounded-2xl shadow-2xl p-5 sm:p-6 flex flex-col items-center gap-4 w-full max-w-sm my-auto">
+            {qrVista.nuevo && (
               <p className="font-extrabold text-slate-800 text-base">✅ Tacho Registrado</p>
-              <p className="text-xs text-slate-500 mt-1">Código QR institucional generado</p>
+            )}
+
+            {/* Etiqueta imprimible */}
+            <div id="etiqueta-qr" className="w-full border-2 border-emerald-500 rounded-2xl p-4 text-center bg-white">
+              <p className="text-[11px] font-bold text-[#00b488] tracking-wide">🌿 SIGER · MUNICIPALIDAD PROVINCIAL DE TAMBOPATA</p>
+              <p className="text-[10px] text-slate-500 mb-3">Sistema de Gestión de Residuos Sólidos Municipales</p>
+              <div ref={qrWrapRef} className="inline-block p-3 bg-emerald-50 rounded-xl">
+                <QRCodeSVG
+                  value={`${QR_BASE_URL}${qrVista.uuid}`}
+                  size={180}
+                  fgColor="#0f172a"
+                  bgColor="#f0fdf4"
+                  level="H"
+                />
+              </div>
+              <p className="text-2xl font-black text-slate-900 tracking-wider mt-2">{qrVista.codigo_visible}</p>
+              {tachoQR && (
+                <>
+                  <span className="inline-block bg-emerald-100 text-emerald-800 text-[11px] font-bold px-3 py-0.5 rounded-full my-1">
+                    {LABEL_TIPO[tachoQR.tipo_tacho]}
+                  </span>
+                  <div className="text-[11px] text-slate-600 text-left leading-relaxed mt-1">
+                    <p><strong>Subzona:</strong> {tachoQR.subzona_codigo} – {tachoQR.subzona_nombre}</p>
+                    <p><strong>Zona Macro:</strong> {tachoQR.zona_macro_nombre ?? '—'}</p>
+                    <p><strong>Coordenadas:</strong> {Number(tachoQR.lat).toFixed(6)}, {Number(tachoQR.lng).toFixed(6)}</p>
+                    {tachoQR.direccion_referencia && <p><strong>Referencia:</strong> {tachoQR.direccion_referencia}</p>}
+                  </div>
+                </>
+              )}
+              <p className="font-mono text-[9px] text-slate-400 mt-2 break-all">UUID: {qrVista.uuid}</p>
+              <p className="text-[10px] text-slate-400 mt-1">Escanea para reportar · Puerto Maldonado, Madre de Dios</p>
             </div>
-            <div className="p-3 border-2 border-emerald-200 rounded-xl bg-emerald-50">
-              <QRCodeSVG
-                id={`qr-modal-${qrGuardado.uuid}`}
-                value={`${QR_BASE_URL}${qrGuardado.uuid}`}
-                size={160}
-                fgColor="#0f172a"
-                bgColor="#f0fdf4"
-                level="H"
-                includeMargin={false}
-              />
-            </div>
-            <p className="font-mono text-xs text-slate-400 text-center break-all">{qrGuardado.uuid}</p>
-            <div className="flex gap-3 w-full">
-              <button
-                onClick={() => descargarQR(qrGuardado.uuid, qrGuardado.codigo_visible)}
-                className="flex-1 bg-[#00b488] hover:bg-emerald-600 text-white font-bold py-2 rounded-xl text-sm"
-              >⬇ Descargar QR</button>
-              <button
-                onClick={() => setQrGuardado(null)}
-                className="flex-1 bg-slate-100 hover:bg-slate-200 text-slate-600 font-semibold py-2 rounded-xl text-sm"
-              >Cerrar</button>
+
+            <div className="grid grid-cols-3 gap-2 w-full">
+              <button onClick={descargarQR}
+                className="min-h-[44px] bg-[#00b488] hover:bg-emerald-600 text-white font-bold rounded-xl text-xs">⬇ PNG</button>
+              <button onClick={() => window.print()}
+                className="min-h-[44px] bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-bold rounded-xl text-xs">🖨 Imprimir</button>
+              <button onClick={() => setQrVista(null)}
+                className="min-h-[44px] bg-slate-100 hover:bg-slate-200 text-slate-600 font-semibold rounded-xl text-xs">Cerrar</button>
             </div>
           </div>
         </div>
       )}
 
       {/* ── Workspace: mapa + panel ── */}
-      <div className="flex gap-5">
+      <div className="flex flex-col lg:flex-row gap-4 lg:gap-5">
 
         {/* ── Mapa ── */}
-        <div className="flex-1 bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden" style={{ height: 480 }}>
-          <div className="flex items-center gap-3 px-4 py-3 border-b border-slate-100 bg-white">
+        <div className="w-full lg:flex-1 h-[70vh] min-h-[420px] lg:h-[560px] bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden flex flex-col">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3 px-3 sm:px-4 py-3 border-b border-slate-100 bg-white shrink-0">
             <span className="text-xs font-semibold text-slate-500 uppercase tracking-wide">Ver subzona:</span>
             <select
               value={subzonaSelId}
               onChange={e => setSubzonaSelId(e.target.value)}
-              className="text-sm border border-slate-200 rounded-lg px-3 py-1.5 bg-white text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-400"
+              className="flex-1 min-w-[160px] text-base sm:text-sm border border-slate-200 rounded-lg px-3 py-2 sm:py-1.5 bg-white text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-400"
             >
               <option value="">— Todas las subzonas —</option>
               {subzonas.map(s => (
-                <option key={s.id_subzona} value={s.id_subzona}>{s.codigo} – {s.nombre}</option>
+                <option key={s.id_subzona} value={s.id_subzona}>
+                  {s.codigo} – {s.nombre}{s.estado !== 'ACTIVA' ? ' (inactiva)' : ''}
+                </option>
               ))}
             </select>
-            {modoCaptura && !pinDentro && pinDentro !== false && (
-              <span className="ml-auto flex items-center gap-2 bg-[#0b1329] text-teal-300 text-xs font-semibold px-3 py-1.5 rounded-full animate-pulse">
+            {modoCaptura && pinDentro === null && (
+              <span className="w-full sm:w-auto sm:ml-auto flex items-center gap-2 bg-[#0b1329] text-teal-300 text-xs font-semibold px-3 py-1.5 rounded-full animate-pulse">
                 <span className="w-2 h-2 rounded-full bg-teal-400 inline-block"></span>
-                MODO CAPTURA — Haz clic en la acera o calle
+                MODO CAPTURA — Toca la acera o calle
               </span>
             )}
             {pinDentro === false && (
-              <span className="ml-auto flex items-center gap-2 bg-red-50 text-red-600 text-xs font-semibold px-3 py-1.5 rounded-full border border-red-200">
-                ⚠️ Fuera de los sectores habilitados
+              <span className="w-full sm:w-auto sm:ml-auto flex items-center gap-2 bg-red-50 text-red-600 text-xs font-semibold px-3 py-1.5 rounded-full border border-red-200">
+                ⚠️ Fuera de las subzonas activas
               </span>
             )}
           </div>
 
-          <MapContainer
-            center={[-12.5931, -69.1892]}
-            zoom={14}
-            style={{ height: 'calc(100% - 52px)', width: '100%' }}
-            zoomControl={false}
-          >
-            <TileLayer
-              url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-              attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-              maxZoom={19}
-            />
+          <div className="flex-1 min-h-0">
+            <MapContainer
+              center={[-12.5931, -69.1892]}
+              zoom={14}
+              style={{ height: '100%', width: '100%' }}
+              zoomControl={false}
+            >
+              <TileLayer
+                url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+                attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+                maxZoom={19}
+              />
+              <ZoomControl position="topright" />
+              <AjustarTamano />
 
-            {coordsSubzona.length > 0 && <ZoomASubzona coords={coordsSubzona} />}
+              {coordsSubzona.length > 0 && <ZoomASubzona coords={coordsSubzona} />}
 
-            {modoCaptura && (
-              <BotonGeolocalizacion onUbicar={(latlng) => {
-                setPinPos(latlng)
-                verificarPinEnSubzona(latlng)
-                setForm(f => f ?? formInicial())
-              }} />
-            )}
+              {modoCaptura && (
+                <BotonGeolocalizacion
+                  onUbicar={(latlng) => { ponerPin(latlng); setForm(f => f ?? formInicial()); setEditando(null) }}
+                  onError={setError}
+                />
+              )}
 
-            {/* Polígonos de subzonas */}
-            {subzonas.map(s => {
-              const coords = s.geojson?.coordinates?.[0]?.map(([lng, lat]) => [lat, lng]) ?? []
-              if (!coords.length) return null
-              const esSel = String(s.id_subzona) === String(subzonaSelId)
-              return (
-                <Polygon key={s.id_subzona} positions={coords} pathOptions={{
-                  color: esSel ? '#00b488' : '#94a3b8',
-                  fillColor: esSel ? '#00b488' : '#94a3b8',
-                  fillOpacity: esSel ? 0.08 : 0.03,
-                  weight: esSel ? 2 : 1,
-                  dashArray: esSel ? '6 4' : undefined,
-                }} />
-              )
-            })}
+              {/* Polígonos de subzonas */}
+              {subzonas.map(s => {
+                const coords = s.geojson?.coordinates?.[0]?.map(([lng, lat]) => [lat, lng]) ?? []
+                if (!coords.length) return null
+                const esSel  = String(s.id_subzona) === String(subzonaSelId)
+                const activa = s.estado === 'ACTIVA'
+                return (
+                  <Polygon key={s.id_subzona} positions={coords} interactive={false} pathOptions={{
+                    color: esSel ? '#00b488' : '#94a3b8',
+                    fillColor: esSel ? '#00b488' : '#94a3b8',
+                    fillOpacity: esSel ? 0.08 : 0.03,
+                    weight: esSel ? 2 : 1,
+                    dashArray: esSel || !activa ? '6 4' : undefined,
+                  }} />
+                )
+              })}
 
-            {/* Marcadores tachos existentes */}
-            {tachos.map(t => (
-              <Marker key={t.id_tacho} position={[t.lat, t.lng]} icon={crearIconoTacho(t.tipo_tacho)}>
-                <Popup>
-                  <div className="text-xs space-y-1 min-w-[160px]">
-                    <p className="font-bold text-slate-800">{t.codigo_visible}</p>
-                    <p className="text-slate-500">{t.subzona_codigo} – {t.subzona_nombre}</p>
-                    <p>{LABEL_TIPO[t.tipo_tacho]}</p>
-                    <p className="font-mono text-slate-400">{Number(t.lat).toFixed(6)}, {Number(t.lng).toFixed(6)}</p>
-                    <div className="flex justify-center py-1">
-                      <QRCodeSVG value={`${QR_BASE_URL}${t.codigo_qr}`} size={80} level="M" />
+              {/* Marcadores de tachos existentes */}
+              {tachos.map(t => (
+                <Marker key={t.id_tacho} position={[Number(t.lat), Number(t.lng)]} icon={crearIconoTacho(t.tipo_tacho)}>
+                  <Popup>
+                    <div className="text-xs space-y-1 min-w-[160px]">
+                      <p className="font-bold text-slate-800">{t.codigo_visible}</p>
+                      <p className="text-slate-500">{t.subzona_codigo} – {t.subzona_nombre}</p>
+                      <p>{LABEL_TIPO[t.tipo_tacho]} · {t.capacidad_litros} L</p>
+                      <p className="font-mono text-slate-400">{Number(t.lat).toFixed(6)}, {Number(t.lng).toFixed(6)}</p>
+                      <div className="flex gap-1.5 pt-1">
+                        <button onClick={() => abrirEdicion(t)} className="flex-1 min-h-[36px] bg-[#00b488] text-white text-xs font-semibold rounded">Editar</button>
+                        <button onClick={() => setQrVista({ uuid: t.codigo_qr, codigo_visible: t.codigo_visible })} className="flex-1 min-h-[36px] bg-slate-100 text-slate-600 text-xs font-semibold rounded">📱 QR</button>
+                      </div>
                     </div>
-                    <div className="flex gap-1">
-                      <button onClick={() => abrirEdicion(t)} className="flex-1 bg-[#00b488] text-white text-xs font-semibold py-1 rounded">Editar</button>
-                      <button onClick={() => imprimirQR(t)} className="flex-1 bg-slate-100 text-slate-600 text-xs font-semibold py-1 rounded">🖨 QR</button>
-                    </div>
-                  </div>
-                </Popup>
-              </Marker>
-            ))}
+                  </Popup>
+                </Marker>
+              ))}
 
-            {/* Pin nuevo arrastrable */}
-            {pinPos && (
-              <Marker
-                position={[pinPos.lat, pinPos.lng]}
-                icon={crearIconoTacho('GENERAL', true)}
-                draggable
-                ref={markerRef}
-                eventHandlers={{
-                  dragend(e) {
-                    const { lat, lng } = e.target.getLatLng()
-                    setPinPos({ lat, lng })
-                    verificarPinEnSubzona({ lat, lng })
-                  },
-                }}
-              >
-                <Popup>
-                  <span className="text-xs font-mono text-slate-600">
-                    {pinPos.lat.toFixed(6)}, {pinPos.lng.toFixed(6)}
-                  </span>
-                </Popup>
-              </Marker>
-            )}
+              {/* Pin nuevo arrastrable */}
+              {pinPos && (
+                <Marker
+                  position={[pinPos.lat, pinPos.lng]}
+                  icon={crearIconoTacho('GENERAL', true)}
+                  draggable
+                  eventHandlers={{
+                    dragend(e) {
+                      const { lat, lng } = e.target.getLatLng()
+                      setPinPos({ lat, lng })
+                      setPinMovido(true)
+                    },
+                  }}
+                >
+                  <Popup>
+                    <span className="text-xs font-mono text-slate-600">
+                      {pinPos.lat.toFixed(6)}, {pinPos.lng.toFixed(6)}
+                    </span>
+                  </Popup>
+                </Marker>
+              )}
 
-            <CapturaClic modoCaptura={modoCaptura} onClic={handleClicMapa} />
-          </MapContainer>
+              <CapturaClic modoCaptura={modoCaptura} onClic={handleClicMapa} />
+            </MapContainer>
+          </div>
         </div>
 
-        {/* ══════════════════════════════════════════════════════════
-            Panel formulario — diseño CU-CAT-02
-        ══════════════════════════════════════════════════════════ */}
+        {/* ══════════════ Panel formulario (CU-CAT-02) ══════════════ */}
         {form && (
           <div
-            className="w-80 bg-white rounded-2xl shadow-sm border border-slate-200 flex flex-col overflow-y-auto"
-            style={{ maxHeight: 480 }}
+            ref={panelRef}
+            className="w-full lg:w-80 lg:max-h-[560px] shrink-0 bg-white rounded-2xl shadow-sm border border-slate-200 flex flex-col lg:overflow-y-auto scroll-mt-20"
           >
-            {/* Cabecera */}
             <div className="px-5 pt-4 pb-3 border-b border-slate-100">
               <div className="flex items-start justify-between gap-2">
-                <div>
+                <div className="min-w-0">
                   <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">
                     {editando ? 'Editar Contenedor' : 'Registro de Contenedor'}
                   </p>
-                  {editando && (
-                    <p className="font-mono text-[10px] text-slate-400 mt-0.5 truncate max-w-[180px]">
-                      UUID: {tachos.find(t => t.id_tacho === editando)?.codigo_qr?.slice(0, 22)}…
+                  {tachoEditado && (
+                    <p className="font-mono text-[10px] text-slate-400 mt-0.5 truncate">
+                      UUID: {String(tachoEditado.codigo_qr).slice(0, 22)}…
                     </p>
                   )}
                 </div>
                 {!editando && (
                   <span className="shrink-0 bg-emerald-100 text-emerald-700 text-[10px] font-bold px-2.5 py-1 rounded-full whitespace-nowrap">
-                    UUID GENERADO
+                    UUID AL GUARDAR
                   </span>
                 )}
               </div>
@@ -533,25 +598,26 @@ export default function MobiliarioPage() {
 
             <div className="px-5 py-4 space-y-3 flex-1">
 
-              {/* Fila 1: Código visible + Subzona detectada */}
-              <div className="grid grid-cols-2 gap-3">
+              {/* Código + subzona detectada */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-3">
                 <div>
-                  <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wide">Código Visible *</label>
+                  <label className={LABEL}>Código Visible *</label>
                   <input
                     value={form.codigo_visible}
-                    onChange={e => setForm(f => ({ ...f, codigo_visible: e.target.value }))}
+                    maxLength={20}
+                    onChange={e => setForm(f => ({ ...f, codigo_visible: e.target.value.toUpperCase() }))}
                     placeholder="TCH-010"
-                    className="mt-1 w-full border border-slate-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-400"
+                    className={`${INPUT} font-mono`}
                   />
                 </div>
                 <div>
-                  <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wide">Subzona Detectada</label>
-                  <div className="mt-1 w-full border border-slate-200 rounded-lg px-3 py-2 text-xs bg-slate-50 flex items-center gap-1.5 min-h-[38px]">
-                    {subzonaDelPin ? (
+                  <label className={LABEL}>Subzona Detectada</label>
+                  <div className="mt-1 w-full border border-slate-200 rounded-lg px-3 py-2 text-xs bg-slate-50 flex items-center gap-1.5 min-h-[42px]">
+                    {subzonaMostrada ? (
                       <>
                         <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0"></span>
                         <span className="text-slate-700 font-semibold truncate">
-                          {subzonaDelPin.codigo}: {subzonaDelPin.nombre}
+                          {subzonaMostrada.codigo}: {subzonaMostrada.nombre}
                         </span>
                       </>
                     ) : (
@@ -561,87 +627,101 @@ export default function MobiliarioPage() {
                 </div>
               </div>
 
-              {/* Fila 2: Coordenadas */}
+              {/* Coordenadas */}
               <div>
-                <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wide">Coordenadas Satelitales (WGS84)</label>
-                <div className="mt-1 w-full border border-slate-200 rounded-lg px-3 py-2 text-xs bg-slate-50 font-mono text-slate-600 flex items-center gap-1 min-h-[38px]">
+                <label className={LABEL}>Coordenadas Satelitales (WGS84)</label>
+                <div className="mt-1 w-full border border-slate-200 rounded-lg px-3 py-2 text-xs bg-slate-50 font-mono text-slate-600 flex flex-wrap items-center gap-x-1 min-h-[42px]">
                   {pinPos ? (
                     <>
-                      <span className="text-slate-400">Lat:</span>
-                      <span>{pinPos.lat.toFixed(6)}</span>
+                      <span className="text-slate-400">Lat:</span><span>{pinPos.lat.toFixed(6)}</span>
                       <span className="text-slate-300 mx-1.5">|</span>
-                      <span className="text-slate-400">Lng:</span>
-                      <span>{pinPos.lng.toFixed(6)}</span>
+                      <span className="text-slate-400">Lng:</span><span>{pinPos.lng.toFixed(6)}</span>
                     </>
                   ) : (
-                    <span className="text-slate-400">Haz clic en el mapa…</span>
+                    <span className="text-slate-400">Toca el mapa…</span>
                   )}
+                </div>
+                {pinPos && <p className="text-[10px] text-slate-400 mt-1">Puedes arrastrar el pin para afinar la posición.</p>}
+              </div>
+
+              {/* Tipo + capacidad */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-3">
+                <div>
+                  <label className={LABEL}>Tipo de Residuo *</label>
+                  <select
+                    value={form.tipo_tacho}
+                    onChange={e => {
+                      const v = e.target.value
+                      setForm(f => ({
+                        ...f,
+                        tipo_tacho: v,
+                        // Solo al crear se sugiere la capacidad; al editar se conserva la real
+                        ...(editando ? {} : { capacidad_litros: String(CAP_DEFAULT[v] ?? 240) }),
+                      }))
+                    }}
+                    className={INPUT}
+                  >
+                    {Object.entries(LABEL_TIPO).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label className={LABEL}>Capacidad (litros) *</label>
+                  <input
+                    type="number"
+                    inputMode="numeric"
+                    min={1}
+                    step={1}
+                    value={form.capacidad_litros}
+                    onChange={e => setForm(f => ({ ...f, capacidad_litros: e.target.value }))}
+                    className={INPUT}
+                  />
                 </div>
               </div>
 
-              {/* Fila 3: Tipo de residuo */}
-              <div>
-                <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wide">Tipo de Residuo *</label>
-                <select
-                  value={form.tipo_tacho}
-                  onChange={e => setForm(f => ({ ...f, tipo_tacho: e.target.value }))}
-                  className="mt-1 w-full border border-slate-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-400"
-                >
-                  {Object.entries(LABEL_TIPO).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-                </select>
-              </div>
-
-              {/* Fila 4: Estado físico + operativo */}
-              <div className="grid grid-cols-2 gap-3">
+              {/* Estados */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-3">
                 <div>
-                  <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wide">Estado Físico</label>
+                  <label className={LABEL}>Estado Físico</label>
                   <select
                     value={form.estado_fisico}
                     onChange={e => setForm(f => ({ ...f, estado_fisico: e.target.value }))}
-                    className="mt-1 w-full border border-slate-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-400"
+                    className={INPUT}
                   >
                     {Object.entries(LABEL_EST_FIS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
                   </select>
                 </div>
                 <div>
-                  <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wide">Estado Op.</label>
+                  <label className={LABEL}>Estado Operativo</label>
                   <select
                     value={form.estado_operativo}
                     onChange={e => setForm(f => ({ ...f, estado_operativo: e.target.value }))}
-                    className="mt-1 w-full border border-slate-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-400"
+                    className={INPUT}
                   >
                     {Object.entries(LABEL_EST_OP).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
                   </select>
                 </div>
               </div>
 
-              {/* Fila 5: Referencia + QR preview lado a lado */}
+              {/* Referencia */}
               <div>
-                <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wide">Material / Referencia de Ubicación</label>
-                <div className="mt-1 flex gap-3 items-start">
-                  <textarea
-                    rows={3}
-                    value={form.direccion_referencia}
-                    onChange={e => setForm(f => ({ ...f, direccion_referencia: e.target.value }))}
-                    placeholder={'Polietileno HDPE alta densidad.\nEsq. Av. León Velarde con 2 de Mayo'}
-                    className="flex-1 border border-slate-200 rounded-lg px-3 py-2 text-sm resize-none focus:outline-none focus:ring-2 focus:ring-emerald-400"
-                  />
-                  <div className="shrink-0 flex flex-col items-center gap-1">
-                    <div className="p-1.5 border border-emerald-200 rounded-lg bg-emerald-50">
-                      <QRCodeSVG
-                        value={`${QR_BASE_URL}${form.codigo_visible || 'NUEVO'}`}
-                        size={62}
-                        fgColor="#0f172a"
-                        bgColor="#f0fdf4"
-                        level="M"
-                      />
-                    </div>
-                    <span className="text-[9px] text-slate-400 font-bold tracking-wide">QR CIUDADANO</span>
-                  </div>
-                </div>
+                <label className={LABEL}>Referencia de Ubicación</label>
+                <textarea
+                  rows={3}
+                  maxLength={200}
+                  value={form.direccion_referencia}
+                  onChange={e => setForm(f => ({ ...f, direccion_referencia: e.target.value }))}
+                  placeholder="Esq. Av. León Velarde con 2 de Mayo"
+                  className={`${INPUT} resize-none`}
+                />
+                <p className="text-[10px] text-slate-400 mt-1 text-right">{form.direccion_referencia.length}/200</p>
               </div>
 
-              {/* Indicador de validez */}
+              {!editando && (
+                <div className="bg-sky-50 border border-sky-200 rounded-xl px-3 py-2 text-[11px] text-sky-800">
+                  📱 El código QR se genera al guardar y podrás descargarlo o imprimirlo.
+                </div>
+              )}
+
               {pinPos && (
                 <div className={`flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold border ${
                   pinDentro === false
@@ -650,48 +730,53 @@ export default function MobiliarioPage() {
                 }`}>
                   <span className={`w-2 h-2 rounded-full shrink-0 ${pinDentro === false ? 'bg-red-500' : 'bg-emerald-500'}`}></span>
                   {pinDentro === false
-                    ? 'La ubicación está fuera de los sectores habilitados'
-                    : 'Ubicación válida dentro de la subzona habilitada'}
+                    ? 'La ubicación está fuera de las subzonas activas'
+                    : 'Ubicación válida dentro de una subzona activa'}
+                </div>
+              )}
+
+              {error && (
+                <div className="bg-red-50 border border-red-200 rounded-xl px-3 py-2.5 text-xs text-red-700 font-medium">
+                  ⚠️ {error}
                 </div>
               )}
             </div>
 
-            {/* Botones */}
             <div className="px-5 pb-5 pt-2 flex gap-2">
               <button
-                onClick={() => { setForm(null); setPinPos(null); setPinDentro(null); setEditando(null); setModoCaptura(false); setError('') }}
-                className="flex-1 bg-slate-100 hover:bg-slate-200 text-slate-600 font-semibold py-2.5 rounded-xl text-sm transition-colors"
+                onClick={cerrarForm}
+                className="flex-1 min-h-[44px] bg-slate-100 hover:bg-slate-200 text-slate-600 font-semibold rounded-xl text-sm transition-colors"
               >Cancelar</button>
               <button
                 onClick={handleGuardar}
                 disabled={cargando || pinDentro === false}
-                title={pinDentro === false ? 'Mueve el marcador a una zona habilitada' : ''}
-                className="flex-1 bg-[#00b488] hover:bg-emerald-600 disabled:opacity-40 disabled:cursor-not-allowed text-white font-bold py-2.5 rounded-xl text-sm transition-colors"
+                title={pinDentro === false ? 'Mueve el marcador a una subzona activa' : ''}
+                className="flex-1 min-h-[44px] bg-[#00b488] hover:bg-emerald-600 disabled:opacity-40 disabled:cursor-not-allowed text-white font-bold rounded-xl text-sm transition-colors"
               >
-                {cargando ? 'Guardando…' : editando ? 'Actualizar' : 'Guardar y Asociar QR'}
+                {cargando ? 'Guardando…' : editando ? 'Actualizar' : 'Guardar'}
               </button>
             </div>
           </div>
         )}
       </div>
 
-      {/* ── Tabla inventario ── */}
+      {/* ── Inventario ── */}
       <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
-        <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between gap-4 flex-wrap">
+        <div className="px-4 sm:px-6 py-4 border-b border-slate-100 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <h2 className="font-extrabold text-slate-800 text-sm uppercase tracking-wide">
             Inventario de Tachos y Contenedores Urbanos
           </h2>
-          <div className="flex gap-3">
+          <div className="flex flex-col sm:flex-row gap-2 sm:gap-3">
             <input
               value={filtroBusq}
               onChange={e => setFiltroBusq(e.target.value)}
               placeholder="Buscar código, subzona…"
-              className="border border-slate-200 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-400 w-52"
+              className="border border-slate-200 rounded-lg px-3 py-2 sm:py-1.5 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-emerald-400 sm:w-52"
             />
             <select
               value={filtroTipo}
               onChange={e => setFiltroTipo(e.target.value)}
-              className="border border-slate-200 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-400"
+              className="border border-slate-200 rounded-lg px-3 py-2 sm:py-1.5 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-emerald-400"
             >
               <option value="">Todos los tipos</option>
               {Object.entries(LABEL_TIPO).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
@@ -699,81 +784,85 @@ export default function MobiliarioPage() {
           </div>
         </div>
 
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="bg-slate-50 text-slate-400 text-xs uppercase tracking-wide">
-                <th className="px-5 py-3 text-left font-semibold">Código</th>
-                <th className="px-5 py-3 text-left font-semibold">Subzona Asignada</th>
-                <th className="px-5 py-3 text-left font-semibold">Tipo de Residuo</th>
-                <th className="px-5 py-3 text-left font-semibold">Coordenadas GPS</th>
-                <th className="px-5 py-3 text-left font-semibold">Estado Operativo</th>
-                <th className="px-5 py-3 text-left font-semibold">UUID / QR</th>
-                <th className="px-5 py-3 text-center font-semibold">Acciones</th>
-              </tr>
-            </thead>
-            <tbody>
-              {tachosFiltrados.length === 0 && (
-                <tr>
-                  <td colSpan={7} className="text-center py-10 text-slate-400 text-sm">
-                    No hay tachos registrados aún.
-                  </td>
-                </tr>
-              )}
-              {tachosFiltrados.map((t, i) => (
-                <tr key={t.id_tacho} className={i % 2 === 0 ? 'bg-white' : 'bg-slate-50/60'}>
-                  <td className="px-5 py-3">
-                    <span className="bg-emerald-50 text-emerald-700 font-bold text-xs px-2 py-1 rounded-md">
-                      {t.codigo_visible}
-                    </span>
-                  </td>
-                  <td className="px-5 py-3 text-slate-700 font-medium">
-                    {t.subzona_codigo} – {t.subzona_nombre}
-                  </td>
-                  <td className="px-5 py-3">{badgeTipo(t.tipo_tacho)}</td>
-                  <td className="px-5 py-3 font-mono text-xs text-slate-500">
-                    {Number(t.lat).toFixed(6)}, {Number(t.lng).toFixed(6)}
-                  </td>
-                  <td className="px-5 py-3">{badgeOp(t.estado_operativo)}</td>
-                  <td className="px-5 py-3">
-                    <div className="flex items-center gap-2">
-                      <span className="font-mono text-xs text-slate-400 truncate max-w-[90px]">
-                        {String(t.codigo_qr).slice(0, 8)}…
-                      </span>
-                      <button
-                        onClick={() => setQrGuardado({ uuid: t.codigo_qr, codigo_visible: t.codigo_visible })}
-                        className="text-xs bg-slate-100 hover:bg-emerald-50 hover:text-emerald-700 text-slate-500 font-semibold px-2 py-1 rounded-lg transition-colors"
-                        title="Ver QR"
-                      >📱 QR</button>
-                    </div>
-                  </td>
-                  <td className="px-5 py-3">
-                    <div className="flex items-center justify-center gap-2">
-                      <button
-                        onClick={() => abrirEdicion(t)}
-                        className="text-xs bg-slate-100 hover:bg-emerald-50 hover:text-emerald-700 text-slate-600 font-semibold px-3 py-1.5 rounded-lg transition-colors"
-                      >Editar</button>
-                      <button
-                        onClick={() => imprimirQR(t)}
-                        className="text-xs bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-semibold px-3 py-1.5 rounded-lg transition-colors"
-                        title="Exportar QR listo para imprimir"
-                      >🖨 QR</button>
-                      <button
-                        onClick={() => handleBaja(t.id_tacho)}
-                        className="text-xs bg-red-50 hover:bg-red-100 text-red-600 font-semibold px-3 py-1.5 rounded-lg transition-colors"
-                      >Baja</button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-
-        {tachosFiltrados.length > 0 && (
-          <div className="px-6 py-3 border-t border-slate-100 text-xs text-slate-400">
-            Mostrando {tachosFiltrados.length} de {tachos.length} tachos activos
+        {tachosFiltrados.length === 0 ? (
+          <div className="text-center py-10 text-slate-400 text-sm">
+            {tachos.length === 0 ? 'No hay tachos registrados aún.' : 'Ningún tacho coincide con el filtro.'}
           </div>
+        ) : (
+          <>
+            {/* Móvil / tablet: tarjetas */}
+            <div className="lg:hidden divide-y divide-slate-100">
+              {tachosFiltrados.map(t => (
+                <div key={t.id_tacho} className="px-4 py-4 flex flex-col gap-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <span className="bg-emerald-50 text-emerald-700 font-bold text-xs px-2 py-1 rounded-md">{t.codigo_visible}</span>
+                      <p className="text-sm text-slate-700 font-medium mt-2 break-words">{t.subzona_codigo} – {t.subzona_nombre}</p>
+                      <p className="font-mono text-[11px] text-slate-400 mt-0.5">{Number(t.lat).toFixed(6)}, {Number(t.lng).toFixed(6)}</p>
+                    </div>
+                    <div className="flex flex-col items-end gap-1.5 shrink-0">
+                      {badgeTipo(t.tipo_tacho)}
+                      {badgeOp(t.estado_operativo)}
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    <button onClick={() => abrirEdicion(t)}
+                      className="min-h-[44px] text-xs bg-slate-100 hover:bg-emerald-50 text-slate-600 font-semibold rounded-xl">Editar</button>
+                    <button onClick={() => setQrVista({ uuid: t.codigo_qr, codigo_visible: t.codigo_visible })}
+                      className="min-h-[44px] text-xs bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-semibold rounded-xl">📱 QR</button>
+                    <button onClick={() => handleBaja(t)}
+                      className="min-h-[44px] text-xs bg-red-50 hover:bg-red-100 text-red-600 font-semibold rounded-xl">Baja</button>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* Escritorio: tabla */}
+            <div className="hidden lg:block overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="bg-slate-50 text-slate-400 text-xs uppercase tracking-wide">
+                    <th className="px-5 py-3 text-left font-semibold">Código</th>
+                    <th className="px-5 py-3 text-left font-semibold">Subzona Asignada</th>
+                    <th className="px-5 py-3 text-left font-semibold">Tipo de Residuo</th>
+                    <th className="px-5 py-3 text-left font-semibold">Capacidad</th>
+                    <th className="px-5 py-3 text-left font-semibold">Coordenadas GPS</th>
+                    <th className="px-5 py-3 text-left font-semibold">Estado Operativo</th>
+                    <th className="px-5 py-3 text-center font-semibold">Acciones</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {tachosFiltrados.map((t, i) => (
+                    <tr key={t.id_tacho} className={i % 2 === 0 ? 'bg-white' : 'bg-slate-50/60'}>
+                      <td className="px-5 py-3">
+                        <span className="bg-emerald-50 text-emerald-700 font-bold text-xs px-2 py-1 rounded-md">{t.codigo_visible}</span>
+                      </td>
+                      <td className="px-5 py-3 text-slate-700 font-medium">{t.subzona_codigo} – {t.subzona_nombre}</td>
+                      <td className="px-5 py-3">{badgeTipo(t.tipo_tacho)}</td>
+                      <td className="px-5 py-3 text-xs text-slate-500">{t.capacidad_litros} L</td>
+                      <td className="px-5 py-3 font-mono text-xs text-slate-500">{Number(t.lat).toFixed(6)}, {Number(t.lng).toFixed(6)}</td>
+                      <td className="px-5 py-3">{badgeOp(t.estado_operativo)}</td>
+                      <td className="px-5 py-3">
+                        <div className="flex items-center justify-center gap-2">
+                          <button onClick={() => abrirEdicion(t)}
+                            className="text-xs bg-slate-100 hover:bg-emerald-50 hover:text-emerald-700 text-slate-600 font-semibold px-3 py-1.5 rounded-lg transition-colors">Editar</button>
+                          <button onClick={() => setQrVista({ uuid: t.codigo_qr, codigo_visible: t.codigo_visible })}
+                            className="text-xs bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-semibold px-3 py-1.5 rounded-lg transition-colors"
+                            title="Ver, descargar o imprimir el QR">📱 QR</button>
+                          <button onClick={() => handleBaja(t)}
+                            className="text-xs bg-red-50 hover:bg-red-100 text-red-600 font-semibold px-3 py-1.5 rounded-lg transition-colors">Baja</button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="px-4 sm:px-6 py-3 border-t border-slate-100 text-xs text-slate-400">
+              Mostrando {tachosFiltrados.length} de {tachos.length} tachos activos
+            </div>
+          </>
         )}
       </div>
     </div>

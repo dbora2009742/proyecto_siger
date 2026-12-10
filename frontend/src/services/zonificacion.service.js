@@ -1,4 +1,5 @@
-const BASE = 'http://localhost:3001/api/zonificacion'
+const API  = import.meta.env.VITE_API_URL ?? 'http://localhost:3001'
+const BASE = `${API}/api/zonificacion`
 
 const headers = () => ({
   'Content-Type': 'application/json',
@@ -6,15 +7,24 @@ const headers = () => ({
 })
 
 const fetchJSON = async (url, options = {}) => {
-  const r = await fetch(url, { ...options, headers: headers() })
-  const j = await r.json()
-  if (!j.ok) throw new Error(j.message)
+  let r
+  try {
+    r = await fetch(url, { ...options, headers: headers() })
+  } catch {
+    throw new Error('No hay conexión con el servidor.')
+  }
+
+  let j = null
+  try { j = await r.json() } catch { /* respuesta sin JSON */ }
+
+  // El middleware responde "mensaje"; los controllers de este módulo, "message"
+  if (!r.ok || !j?.ok)
+    throw new Error(j?.message ?? j?.mensaje ?? `Error ${r.status} del servidor.`)
   return j.data
 }
 
 /* ── Zonas Macro ── */
-export const getZonasMacro = () =>
-  fetchJSON(`${BASE}/zonas-macro`)
+export const getZonasMacro = () => fetchJSON(`${BASE}/zonas-macro`)
 
 export const crearZonaMacro = ({ codigo, nombre, descripcion }) =>
   fetchJSON(`${BASE}/zonas-macro`, {
@@ -29,26 +39,13 @@ export const actualizarGeometriaMacro = (id, geojson) =>
   })
 
 /* ── Subzonas ── */
-export const getSubzonas = () =>
-  fetchJSON(`${BASE}/subzonas`)
+export const getSubzonas = () => fetchJSON(`${BASE}/subzonas`)
 
 export const crearSubzona = (body) =>
-  fetchJSON(`${BASE}/subzonas`, {
-    method: 'POST',
-    body: JSON.stringify(body),
-  })
+  fetchJSON(`${BASE}/subzonas`, { method: 'POST', body: JSON.stringify(body) })
 
 export const editarSubzona = (id, body) =>
-  fetchJSON(`${BASE}/subzonas/${id}`, {
-    method: 'PUT',
-    body: JSON.stringify(body),
-  })
-
-export const actualizarGeometriaSubzona = (id, geojson) =>
-  fetchJSON(`${BASE}/subzonas/${id}/geometria`, {
-    method: 'PUT',
-    body: JSON.stringify({ geojson }),
-  })
+  fetchJSON(`${BASE}/subzonas/${id}`, { method: 'PUT', body: JSON.stringify(body) })
 
 export const cambiarEstado = (id, estado) =>
   fetchJSON(`${BASE}/subzonas/${id}/estado`, {
