@@ -4,11 +4,8 @@ import pool from '../config/db.js';
 
 export const login = async (req, res) => {
   try {
+    // correo y password ya llegan validados y normalizados por loginSchema
     const { correo, password } = req.body;
-
-    if (!correo || !password) {
-      return res.status(400).json({ ok: false, mensaje: 'Correo y contraseña son requeridos' });
-    }
 
     const resultado = await pool.query(
       `SELECT id_usuario, nombres_apellidos, correo, rol, password_hash, activo

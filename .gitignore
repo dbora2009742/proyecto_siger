@@ -22,6 +22,3 @@ backend/uploads/*
 
 # Ejemplo de variables
 !.env.example
-
-# Scripts locales
-backend/pruebas.mjs
