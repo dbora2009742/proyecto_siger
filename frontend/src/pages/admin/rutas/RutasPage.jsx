@@ -1,11 +1,12 @@
 import { useState } from 'react'
 import RutasTab from './RutasTab'
 import CalendarioTab from './CalendarioTab'
+import SeguimientoPage from '../seguimiento/SeguimientoPage'
 
 const TABS = [
   { id: 'rutas',       label: '🗺️ Rutas',       lista: true },
   { id: 'calendario',  label: '📅 Calendario',  lista: true },
-  { id: 'seguimiento', label: '📡 Seguimiento', lista: false },
+  { id: 'seguimiento', label: '📡 Seguimiento', lista: true },
 ]
 
 export default function RutasPage() {
@@ -44,8 +45,9 @@ export default function RutasPage() {
         ))}
       </div>
 
-      {tab === 'rutas'      && <RutasTab />}
-      {tab === 'calendario' && <CalendarioTab />}
+      {tab === 'rutas'       && <RutasTab />}
+      {tab === 'calendario'  && <CalendarioTab />}
+      {tab === 'seguimiento' && <SeguimientoPage />}
     </div>
   )
 }

@@ -3,7 +3,7 @@ import { NavLink, useNavigate } from 'react-router-dom'
 import {
   LayoutDashboard, Users, Map, Trash2, Truck,
   Route, Scale, ClipboardList, BarChart2, BookOpen, LogOut,
-  ChevronLeft, X, Activity
+  ChevronLeft, X
 } from 'lucide-react'
 import logo from '../../assets/logo.png'
 
@@ -12,9 +12,8 @@ const menu = [
   { label: 'Usuarios y Permisos',  icon: Users,           path: '/usuarios' },
   { label: 'Zonificación',         icon: Map,             path: '/zonificacion' },
   { label: 'Mobiliario Urbano',    icon: Trash2,          path: '/mobiliario' },
-  { label: 'Personal y Recursos',  icon: Truck,           path: '/flota' },
-  { label: 'Rutas Programadas',    icon: Route,           path: '/rutas' },
-  { label: 'Seguimiento',          icon: Activity,        path: '/seguimiento' },
+  { label: 'Personal y Recursos',  icon: Truck, path: '/flota' },
+  { label: 'Rutas Programadas',    icon: Route, path: '/rutas' },
   { label: 'Pesajes',              icon: Scale,           path: '/pesajes' },
   { label: 'Fiscalización',        icon: ClipboardList,   path: '/fiscalizacion' },
   { label: 'Reportes',             icon: BarChart2,       path: '/reportes' },

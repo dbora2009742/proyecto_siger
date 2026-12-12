@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import Swal from 'sweetalert2'
 import { Activity, AlertTriangle, CheckCircle2, Clock, RefreshCw, X, Eye, Octagon } from 'lucide-react'
 import { getSeguimiento, finalizarForzado } from '../../../services/seguimiento.service'
-import { getIncidencias } from '../../../services/servicios.service'
+import { getIncidencias, urlFoto } from '../../../services/servicios.service'
 import MapaServicio from '../../../components/map/MapaServicio'
 
 const REFRESCO_MS = 30000
@@ -132,19 +132,32 @@ function ModalDetalle({ servicio, onCerrar }) {
               <p className="text-sm text-gray-400">Sin incidencias reportadas.</p>
             )}
             <ul className="flex flex-col gap-2">
-              {incidencias?.map((i) => (
-                <li key={i.id_incidencia} className="border border-gray-100 rounded-lg p-3 text-sm">
-                  <div className="flex justify-between gap-2">
-                    <strong className="text-gray-800">
-                      {TIPOS[i.tipo_incidencia] ?? i.tipo_incidencia}
-                    </strong>
-                    <span className="text-xs text-gray-500">
-                      {i.estado ?? i.estado_incidencia} · {hora(i.reportado_en)}
-                    </span>
-                  </div>
-                  <p className="text-gray-600 mt-1">{i.descripcion}</p>
-                </li>
-              ))}
+              {incidencias?.map((i) => {
+                const foto = urlFoto(i.foto_url ?? i.foto ?? i.evidencia_url ?? i.url_foto)
+                return (
+                  <li key={i.id_incidencia} className="border border-gray-100 rounded-lg p-3 text-sm">
+                    <div className="flex justify-between gap-2">
+                      <strong className="text-gray-800">
+                        {TIPOS[i.tipo_incidencia] ?? i.tipo_incidencia}
+                      </strong>
+                      <span className="text-xs text-gray-500">
+                        {i.estado ?? i.estado_incidencia} · {hora(i.reportado_en)}
+                      </span>
+                    </div>
+                    <p className="text-gray-600 mt-1">{i.descripcion}</p>
+                    {foto && (
+                      <a href={foto} target="_blank" rel="noreferrer" className="inline-block mt-2">
+                        <img
+                          src={foto}
+                          alt="Evidencia de la incidencia"
+                          loading="lazy"
+                          className="h-28 w-auto rounded-lg border border-gray-200 object-cover hover:opacity-90"
+                        />
+                      </a>
+                    )}
+                  </li>
+                )
+              })}
             </ul>
           </div>
         </div>

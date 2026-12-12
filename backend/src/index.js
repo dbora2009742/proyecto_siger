@@ -5,6 +5,7 @@ import morgan from 'morgan'
 import dotenv from 'dotenv'
 import './config/db.js'
 import { UPLOADS_DIR } from './middlewares/upload.middleware.js'
+import { rutaNoEncontrada, manejarErrores } from './middlewares/error.middleware.js'
 import authRoutes from './routes/auth.routes.js'
 import usuariosRoutes from './routes/usuarios.routes.js'
 import zonificacionRoutes from './routes/zonificacion.routes.js'
@@ -14,7 +15,6 @@ import equiposRoutes from './routes/equipos.routes.js'
 import rutasRoutes from './routes/rutas.routes.js'
 import personalRoutes from './routes/personal.routes.js'
 import serviciosRoutes from './routes/servicios.routes.js'
-import { rutaNoEncontrada, manejarErrores } from './middlewares/error.middleware.js'
 import seguimientoRoutes from './routes/seguimiento.routes.js'
 
 dotenv.config()
@@ -42,7 +42,6 @@ app.use('/api/rutas', rutasRoutes)
 app.use('/api/personal', personalRoutes)
 app.use('/api/servicios', serviciosRoutes)
 app.use('/api/seguimiento', seguimientoRoutes)
-
 
 app.get('/api/health', (req, res) => {
   res.json({

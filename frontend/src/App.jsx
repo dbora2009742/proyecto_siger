@@ -8,7 +8,6 @@ import ZonificacionPage from './pages/admin/catastro/ZonificacionPage'
 import MobiliarioPage from './pages/admin/MobiliarioPage'
 import RecursosPage from './pages/admin/rutas/RecursosPage'
 import RutasPage from './pages/admin/rutas/RutasPage'
-import SeguimientoPage from './pages/admin/seguimiento/SeguimientoPage'
 import MiRutaPage from './pages/responsable/MiRutaPage'
 import RecorridoPage from './pages/responsable/RecorridoPage'
 import IncidenciasPage from './pages/responsable/IncidenciasPage'
@@ -36,7 +35,6 @@ function App() {
             <Route path="/mobiliario"    element={<MobiliarioPage />} />
             <Route path="/flota"         element={<RecursosPage />} />
             <Route path="/rutas"         element={<RutasPage />} />
-            <Route path="/seguimiento"   element={<SeguimientoPage />} />
             <Route path="/pesajes"       element={<Placeholder titulo="Pesajes" />} />
             <Route path="/fiscalizacion" element={<Placeholder titulo="Fiscalización" />} />
             <Route path="/reportes"      element={<Placeholder titulo="Reportes" />} />
