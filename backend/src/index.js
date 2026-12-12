@@ -40,8 +40,7 @@ app.use('/api/equipos', equiposRoutes)
 app.use('/api/rutas', rutasRoutes)
 app.use('/api/personal', personalRoutes)
 app.use('/api/servicios', serviciosRoutes)
-app.use(rutaNoEncontrada)
-app.use(manejarErrores)
+
 
 app.get('/api/health', (req, res) => {
   res.json({
@@ -50,6 +49,10 @@ app.get('/api/health', (req, res) => {
     fecha: new Date().toISOString(),
   })
 })
+
+// Siempre al final, después de todas las rutas
+app.use(rutaNoEncontrada)
+app.use(manejarErrores)
 
 app.listen(PORT, () => {
   console.log(`🚀 Servidor corriendo en http://localhost:${PORT}`)
