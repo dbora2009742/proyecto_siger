@@ -139,7 +139,6 @@ export const listarUsuarios = async (req, res) => {
 // POST /api/usuarios
 export const crearUsuario = async (req, res) => {
   try {
-        console.log('➡️ crearUsuario | usuario del token:', req.usuario, '| body sin password:', { ...req.body, password: req.body.password ? '***' : undefined })
     const { password, rol } = req.body
     const nombres_apellidos = texto(req.body.nombres_apellidos)
     const dni = texto(req.body.dni)
@@ -199,7 +198,6 @@ export const crearUsuario = async (req, res) => {
 // PUT /api/usuarios/:id
 export const editarUsuario = async (req, res) => {
   try {
-    console.log('➡️ editarUsuario | id:', req.params.id, '| usuario del token:', req.usuario, '| body sin password:', { ...req.body, password: req.body.password ? '***' : undefined })
     const { id } = req.params
     const { password, rol } = req.body
     const nombres_apellidos = texto(req.body.nombres_apellidos)
