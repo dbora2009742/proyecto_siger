@@ -15,6 +15,7 @@ import rutasRoutes from './routes/rutas.routes.js'
 import personalRoutes from './routes/personal.routes.js'
 import serviciosRoutes from './routes/servicios.routes.js'
 import { rutaNoEncontrada, manejarErrores } from './middlewares/error.middleware.js'
+import seguimientoRoutes from './routes/seguimiento.routes.js'
 
 dotenv.config()
 
@@ -40,6 +41,7 @@ app.use('/api/equipos', equiposRoutes)
 app.use('/api/rutas', rutasRoutes)
 app.use('/api/personal', personalRoutes)
 app.use('/api/servicios', serviciosRoutes)
+app.use('/api/seguimiento', seguimientoRoutes)
 
 
 app.get('/api/health', (req, res) => {
