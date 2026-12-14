@@ -3,6 +3,9 @@ import LoginPage from './pages/auth/LoginPage'
 import MainLayout from './components/layout/MainLayout'
 import ResponsableLayout from './components/layout/ResponsableLayout'
 import RutaProtegida from './components/auth/RutaProtegida'
+import PortalLayout from './components/publico/PortalLayout'
+import InicioPage from './pages/publico/InicioPage.jsx'
+import EnConstruccionPage from './pages/publico/EnConstruccionPage'
 import UsuariosPage from './pages/admin/usuarios/UsuariosPage'
 import ZonificacionPage from './pages/admin/catastro/ZonificacionPage'
 import MobiliarioPage from './pages/admin/MobiliarioPage'
@@ -24,7 +27,14 @@ function App() {
   return (
     <BrowserRouter>
       <Routes>
-        <Route path="/" element={<Navigate to="/login" replace />} />
+        {/* Portal ciudadano (público, sin cuenta) */}
+        <Route element={<PortalLayout />}>
+          <Route index element={<InicioPage />} />
+          <Route path="/mapa" element={<EnConstruccionPage titulo="Mapa del día" />} />
+          <Route path="/aula" element={<EnConstruccionPage titulo="Aula Ambiental" />} />
+          <Route path="/valorar/:codigo" element={<EnConstruccionPage titulo="Valoración" />} />
+        </Route>
+
         <Route path="/login" element={<LoginPage />} />
 
         {/* Administrador */}
@@ -53,7 +63,8 @@ function App() {
           </Route>
         </Route>
 
-        <Route path="*" element={<Navigate to="/login" replace />} />
+        {/* Cualquier otra ruta vuelve al portal */}
+        <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </BrowserRouter>
   )
