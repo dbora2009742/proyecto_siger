@@ -1807,5 +1807,29 @@ ALTER TABLE ONLY public.valoracion_ciudadana
 -- PostgreSQL database dump complete
 --
 
+--alter table-ciudadano
+
+ALTER TABLE public.valoracion_ciudadana
+  ADD COLUMN IF NOT EXISTS id_servicio integer
+      REFERENCES public.servicio_diario(id_servicio) ON DELETE SET NULL,
+  ADD COLUMN IF NOT EXISTS ubicacion public.geometry(Point,4326),
+  ADD COLUMN IF NOT EXISTS distancia_m integer,
+  ADD COLUMN IF NOT EXISTS ubicacion_verificada boolean NOT NULL DEFAULT false;
+
+ALTER TABLE public.valoracion_ciudadana
+  DROP CONSTRAINT IF EXISTS valoracion_distancia_check;
+
+ALTER TABLE public.valoracion_ciudadana
+  ADD CONSTRAINT valoracion_distancia_check
+  CHECK (distancia_m IS NULL OR distancia_m >= 0);
+
+CREATE INDEX IF NOT EXISTS idx_valoracion_huella
+  ON public.valoracion_ciudadana (huella_hash, id_subzona, fecha_hora DESC);
+
+CREATE INDEX IF NOT EXISTS idx_valoracion_ip
+  ON public.valoracion_ciudadana (ip_hash, fecha_hora DESC);
+
+CREATE INDEX IF NOT EXISTS idx_valoracion_servicio
+  ON public.valoracion_ciudadana (id_servicio);
 
 
