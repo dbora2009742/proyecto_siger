@@ -1,0 +1,15 @@
+
+import axios from 'axios'
+
+// URL base del backend
+const BASE = (import.meta.env.VITE_API_URL ?? 'http://localhost:3001')
+  .replace(/\/api\/?$/, '') + '/api'
+
+// Instancia independiente para el portal público
+const http = axios.create({
+  baseURL: BASE
+})
+
+// Consultar los servicios del día sin autenticación
+export const getServiciosHoyPublico = () =>
+  http.get('/publico/servicios-hoy')
