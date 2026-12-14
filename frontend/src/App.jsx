@@ -12,6 +12,7 @@ import MiRutaPage from './pages/responsable/MiRutaPage'
 import RecorridoPage from './pages/responsable/RecorridoPage'
 import IncidenciasPage from './pages/responsable/IncidenciasPage'
 import PerfilPage from './pages/responsable/PerfilPage'
+import AulaAmbientalPage from './pages/admin/educacion/AulaAmbientalPage'
 
 const Placeholder = ({ titulo }) => (
   <div className="flex items-center justify-center h-64">
@@ -38,7 +39,7 @@ function App() {
             <Route path="/pesajes"       element={<Placeholder titulo="Pesajes" />} />
             <Route path="/fiscalizacion" element={<Placeholder titulo="Fiscalización" />} />
             <Route path="/reportes"      element={<Placeholder titulo="Reportes" />} />
-            <Route path="/educacion"     element={<Placeholder titulo="Aula Virtual" />} />
+            <Route path="/educacion"     element={<AulaAmbientalPage />} />
           </Route>
         </Route>
 

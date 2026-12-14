@@ -1,6 +1,7 @@
 import { ErrorNegocio } from '../utils/servicios.sync.js'
 import * as repo from '../repositories/recursos.repository.js'
 import { borrarPorUrl } from '../middlewares/upload.middleware.js'
+import { obtenerMiniatura } from '../utils/miniatura.js'
 
 export const listarAdmin = (filtros) => repo.listar({ ...filtros, soloPublicados: false })
 export const listarPublico = (filtros) => repo.listar({ ...filtros, soloPublicados: true })
@@ -9,22 +10,30 @@ export const crear = async (idAdmin, datos, portadaUrl) => {
   if (!datos.enlace && !portadaUrl)
     throw new ErrorNegocio(400, 'Sube una imagen o indica un enlace para el material.')
 
+    const portada = portadaUrl ?? (datos.enlace ? await obtenerMiniatura(datos.enlace) : null)
+
   return repo.crear({
     creadoPor: idAdmin,
     titulo: datos.titulo,
     descripcion: datos.descripcion ?? null,
     categoria: datos.categoria,
     materialUrl: datos.enlace ?? portadaUrl,
-    portadaUrl: portadaUrl ?? null,
+    portadaUrl: portada,
     publicado: datos.publicado ?? false,
   })
+
 }
 
 export const actualizar = async (id, datos, portadaNueva) => {
   const actual = await repo.obtener(id)
   if (!actual) throw new ErrorNegocio(404, 'Recurso no encontrado.')
 
-  const portadaUrl = portadaNueva ?? actual.imagen_portada_url
+    let portadaUrl = portadaNueva ?? actual.imagen_portada_url
+  // Sin imagen subida por el admin: se intenta la vista previa del enlace
+  if (!portadaNueva && datos.enlace && !actual.imagen_portada_url?.startsWith('/uploads/')) {
+    portadaUrl = (await obtenerMiniatura(datos.enlace)) ?? actual.imagen_portada_url
+  }
+
   // Si el material era la propia imagen, sigue a la imagen nueva
   const materialEraImagen = actual.material_url === actual.imagen_portada_url
   let materialUrl = actual.material_url

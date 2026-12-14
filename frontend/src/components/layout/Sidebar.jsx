@@ -17,7 +17,7 @@ const menu = [
   { label: 'Pesajes',              icon: Scale,           path: '/pesajes' },
   { label: 'Fiscalización',        icon: ClipboardList,   path: '/fiscalizacion' },
   { label: 'Reportes',             icon: BarChart2,       path: '/reportes' },
-  { label: 'Aula Virtual',         icon: BookOpen,        path: '/educacion' },
+  { label: 'Aula Ambiental',       icon: BookOpen,        path: '/educacion' },
 ]
 
 export default function Sidebar({
