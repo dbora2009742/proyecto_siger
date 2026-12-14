@@ -44,3 +44,37 @@ export const subirFotoIncidencia = (req, res, next) => {
 export const borrarArchivo = (file) => {
   if (file?.path) fs.unlink(file.path, () => {})
 }
+
+/* ───────── Aula Ambiental ───────── */
+const DIR_RECURSOS = path.join(UPLOADS_DIR, 'recursos')
+fs.mkdirSync(DIR_RECURSOS, { recursive: true })
+
+const uploadRecurso = multer({
+  storage: multer.diskStorage({
+    destination: (req, file, cb) => cb(null, DIR_RECURSOS),
+    filename: (req, file, cb) => cb(null, `${crypto.randomUUID()}${EXTENSION[file.mimetype]}`),
+  }),
+  limits: { fileSize: 5 * 1024 * 1024, files: 1 },
+  fileFilter: (req, file, cb) =>
+    EXTENSION[file.mimetype] ? cb(null, true) : cb(new Error('FORMATO')),
+})
+
+/* Campo del formulario: "imagen" */
+export const subirImagenRecurso = (req, res, next) => {
+  uploadRecurso.single('imagen')(req, res, (err) => {
+    if (!err) return next()
+    if (err.code === 'LIMIT_FILE_SIZE') return rechazar(res, 'La imagen no puede pesar más de 5 MB.')
+    if (err.message === 'FORMATO') return rechazar(res, 'La imagen debe ser JPG, PNG o WEBP.')
+    console.error('❌ upload recurso:', err)
+    return rechazar(res, 'No se pudo recibir la imagen.')
+  })
+}
+
+/* Ruta pública que se guarda en la BD */
+export const urlRecurso = (file) => (file ? `/uploads/recursos/${file.filename}` : null)
+
+/* Borra un archivo de recursos a partir de su URL guardada */
+export const borrarPorUrl = (url) => {
+  if (typeof url !== 'string' || !url.startsWith('/uploads/recursos/')) return
+  fs.unlink(path.join(DIR_RECURSOS, path.basename(url)), () => {})
+}
