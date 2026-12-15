@@ -15,3 +15,8 @@ export const getServiciosHoyPublico = () =>
   http.get('/publico/servicios-hoy')
 
 export const getCamionesPublico = () => http.get('/publico/camiones')
+
+export const getQrPublico = (codigo) => http.get(`/publico/qr/${encodeURIComponent(codigo)}`)
+
+export const enviarValoracionPublica = (payload) => http.post('/publico/valoraciones', payload)
+
