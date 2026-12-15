@@ -1,4 +1,4 @@
-import { resolverQr, serviciosDelDia, registrarValoracion } from '../services/publico.service.js'
+import { resolverQr, serviciosDelDia, registrarValoracion, camionesEnVivo } from '../services/publico.service.js'
 
 export async function qr(req, res) {
   try {
@@ -29,5 +29,15 @@ export async function valorar(req, res) {
   } catch (err) {
     console.error('[publico.valorar]', err)
     res.status(500).json({ mensaje: 'No se pudo registrar la valoración.' })
+  }
+}
+
+export async function camiones(req, res) {
+  try {
+    const data = await camionesEnVivo()
+    res.json({ ok: true, data: { camiones: data } })
+  } catch (err) {
+    console.error('❌ camiones publico:', err.message)
+    res.status(500).json({ ok: false, mensaje: 'No se pudo obtener la posición de los camiones.' })
   }
 }

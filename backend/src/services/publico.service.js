@@ -2,7 +2,9 @@ import {
   buscarTachoPorQr, listarServiciosHoy,
   contarPorIpUltimaHora, existeValoracionReciente,
   buscarServicioCalificable, calcularDistanciaM, insertarValoracion,
+  listarCamionesEnCurso,
 } from '../repositories/publico.repository.js'
+
 import { VALORACION } from '../config/valoracion.js'
 import { hashIp, hashHuella } from '../utils/antiabuso.js'
 
@@ -130,4 +132,14 @@ export async function registrarValoracion(req) {
   })
 
   return { data: { id, verificada, mensaje: '¡Gracias por tu valoración!' } }
+}
+
+export async function camionesEnVivo() {
+  const filas = await listarCamionesEnCurso()
+  return filas.map((f) => ({
+    id_servicio: f.id_servicio,
+    lat: Number(Number(f.lat).toFixed(5)),
+    lng: Number(Number(f.lng).toFixed(5)),
+    segundos: f.segundos,
+  }))
 }

@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { MapContainer, TileLayer, GeoJSON, CircleMarker, Circle, useMap } from 'react-leaflet'
+import { MapContainer, TileLayer, GeoJSON, CircleMarker, Circle, Marker, Popup, useMap } from 'react-leaflet'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import { RefreshCw, CircleCheck, Clock, TriangleAlert, Truck, LocateFixed } from 'lucide-react'
-import { getServiciosHoyPublico } from '../../services/publico.service'
+import { getServiciosHoyPublico, getCamionesPublico } from '../../services/publico.service'
 
 const CENTRO_PUERTO_MALDONADO = [-12.6, -69.19]
 
@@ -22,6 +22,14 @@ const ESTADO_SERVICIO = {
 const TURNOS = { MAÑANA: 'Mañana', TARDE: 'Tarde', NOCHE: 'Noche' }
 
 const infoSubzona = (estado) => ESTADO_SUBZONA[estado] ?? ESTADO_SUBZONA.PENDIENTE
+
+/* Ícono del camión (divIcon: no depende de imágenes externas) */
+const iconoCamion = L.divIcon({
+  className: '',
+  html: '<div style="font-size:26px;line-height:1;filter:drop-shadow(0 1px 2px rgba(0,0,0,.5))">🚛</div>',
+  iconSize: [30, 30],
+  iconAnchor: [15, 15],
+})
 
 /* Ajusta a las subzonas una sola vez; vuela a la posición del usuario si existe */
 function AjustarVista({ features, pos }) {
@@ -61,6 +69,7 @@ const puntoEnGeo = (lng, lat, geo) => {
 
 export default function MapaPage() {
   const [servicios, setServicios] = useState([])
+  const [camiones, setCamiones] = useState([])
   const [cargando, setCargando] = useState(true)
   const [error, setError] = useState('')
   const [actualizado, setActualizado] = useState(null)
@@ -81,11 +90,31 @@ export default function MapaPage() {
     }
   }, [])
 
+  const cargarCamiones = useCallback(async () => {
+    try {
+      const res = await getCamionesPublico()
+      setCamiones(res.data?.data?.camiones ?? [])
+    } catch {
+      setCamiones([]) // si falla, el mapa sigue funcionando sin camiones
+    }
+  }, [])
+
   useEffect(() => {
     cargar()
-    const t = setInterval(cargar, 60000) // refresca cada minuto
+    const t = setInterval(cargar, 60000) // estados cada minuto
     return () => clearInterval(t)
   }, [cargar])
+
+  useEffect(() => {
+    cargarCamiones()
+    const t = setInterval(cargarCamiones, 30000) // camiones cada 30 s
+    return () => clearInterval(t)
+  }, [cargarCamiones])
+
+  const actualizarTodo = () => {
+    cargar()
+    cargarCamiones()
+  }
 
   /* Una feature por subzona, con sus datos en properties */
   const features = useMemo(
@@ -110,6 +139,15 @@ export default function MapaPage() {
     servicios.forEach((s) => s.subzonas.forEach((z) => { c[z.estado] = (c[z.estado] ?? 0) + 1 }))
     return c
   }, [servicios])
+
+  /* Camiones con los datos de su ruta (solo los que corresponden a servicios de hoy) */
+  const camionesVisibles = useMemo(
+    () =>
+      camiones
+        .map((c) => ({ ...c, servicio: servicios.find((s) => s.id === c.id_servicio) }))
+        .filter((c) => c.servicio),
+    [camiones, servicios]
+  )
 
   const ubicarme = () => {
     if (!navigator.geolocation) {
@@ -177,7 +215,7 @@ export default function MapaPage() {
           <p className="text-sm text-slate-500 capitalize">{fecha}</p>
         </div>
         <button
-          onClick={cargar}
+          onClick={actualizarTodo}
           className="inline-flex items-center gap-2 text-sm font-semibold text-emerald-700 hover:text-emerald-900"
         >
           <RefreshCw size={16} /> Actualizar
@@ -246,6 +284,14 @@ export default function MapaPage() {
                   : 'Tu ubicación no está en una subzona con recojo programado hoy.'}
               </p>
             )}
+
+            {camionesVisibles.length > 0 && (
+              <p className="text-sm text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2">
+                🚛 {camionesVisibles.length === 1
+                  ? 'Hay 1 camión recolector en ruta ahora.'
+                  : `Hay ${camionesVisibles.length} camiones recolectores en ruta ahora.`}
+              </p>
+            )}
           </div>
 
           <div className="rounded-2xl overflow-hidden border border-slate-200 shadow-sm h-[55vh] min-h-[340px] relative z-0">
@@ -262,6 +308,21 @@ export default function MapaPage() {
               <GeoJSON key={llaveMapa} data={{ type: 'FeatureCollection', features }}
                 style={estilo} onEachFeature={alCadaFeature} />
               <AjustarVista features={features} pos={pos} />
+
+              {/* Camiones en curso */}
+              {camionesVisibles.map((c) => (
+                <Marker key={c.id_servicio} position={[c.lat, c.lng]} icon={iconoCamion}>
+                  <Popup>
+                    <strong>{c.servicio.ruta}</strong><br />
+                    Turno {TURNOS[c.servicio.turno] ?? c.servicio.turno}<br />
+                    {c.segundos < 90
+                      ? 'Señal en vivo'
+                      : `Última señal hace ${Math.round(c.segundos / 60)} min`}
+                  </Popup>
+                </Marker>
+              ))}
+
+              {/* Ubicación del ciudadano */}
               {pos && !pos.fuera && (
                 <>
                   <Circle center={[pos.lat, pos.lng]} radius={pos.precision}
@@ -281,6 +342,11 @@ export default function MapaPage() {
                 {e.texto}
               </span>
             ))}
+            <span className="inline-flex items-center gap-2">🚛 Camión en ruta</span>
+            <span className="inline-flex items-center gap-2">
+              <span className="w-3 h-3 rounded-full bg-blue-600 border-2 border-white shadow" />
+              Tu ubicación
+            </span>
           </div>
 
           {/* Detalle por ruta */}

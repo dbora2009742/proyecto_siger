@@ -13,3 +13,5 @@ const http = axios.create({
 // Consultar los servicios del día sin autenticación
 export const getServiciosHoyPublico = () =>
   http.get('/publico/servicios-hoy')
+
+export const getCamionesPublico = () => http.get('/publico/camiones')

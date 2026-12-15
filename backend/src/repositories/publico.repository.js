@@ -123,3 +123,25 @@ export async function insertarValoracion(v) {
   )
   return rows[0].id_valoracion
 }
+
+/* Última posición de cada servicio en curso (señal de menos de 15 min).
+   Solo lectura. No expone placa, conductor ni velocidad. */
+export async function listarCamionesEnCurso() {
+  const { rows } = await pool.query(
+    `SELECT s.id_servicio,
+            ST_Y(t.posicion_punto) AS lat,
+            ST_X(t.posicion_punto) AS lng,
+            FLOOR(EXTRACT(EPOCH FROM (now() - t.fecha_hora)))::int AS segundos
+       FROM public.servicio_diario s
+       JOIN LATERAL (
+             SELECT h.posicion_punto, h.fecha_hora
+               FROM public.historial_telemetria h
+              WHERE h.id_servicio = s.id_servicio
+              ORDER BY h.fecha_hora DESC
+              LIMIT 1
+            ) t ON true
+      WHERE s.estado_servicio = 'EN_CURSO'
+        AND t.fecha_hora > now() - interval '15 minutes'`,
+  )
+  return rows
+}
