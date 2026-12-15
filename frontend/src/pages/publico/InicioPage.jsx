@@ -1,6 +1,5 @@
-
 import { Link } from 'react-router-dom'
-import { MapPin, GraduationCap, QrCode, Star, HeartHandshake, ArrowRight } from 'lucide-react'
+import { MapPin, GraduationCap, QrCode, Star, HeartHandshake, ArrowRight, ScanLine } from 'lucide-react'
 import heroImg from '../../assets/portal/hero-puente.jpg'
 import selvaImg from '../../assets/portal/selva-rio.jpg'
 
@@ -40,10 +39,16 @@ export default function InicioPage() {
               y participa con tu valoración. Sin crear cuenta.
             </p>
 
-            <a href="#como-valorar"
-              className="mt-6 inline-flex items-center gap-2 bg-amber-300 hover:bg-amber-200 text-emerald-950 font-bold px-6 py-3 rounded-full transition-colors">
-              <QrCode size={18} /> ¿Cómo valorar el servicio?
-            </a>
+            <div className="mt-6 flex flex-wrap gap-3">
+              <Link to="/escanear"
+                className="inline-flex items-center gap-2 bg-amber-300 hover:bg-amber-200 text-emerald-950 font-bold px-6 py-3 rounded-full transition-colors">
+                <ScanLine size={18} /> Escanear QR y calificar
+              </Link>
+              <a href="#como-valorar"
+                className="inline-flex items-center gap-2 bg-white/15 hover:bg-white/25 backdrop-blur-sm text-white font-semibold px-6 py-3 rounded-full transition-colors">
+                ¿Cómo valorar?
+              </a>
+            </div>
           </div>
         </div>
       </section>
@@ -107,6 +112,13 @@ export default function InicioPage() {
                 </p>
               </div>
             ))}
+          </div>
+
+          <div className="mt-6 text-center">
+            <Link to="/escanear"
+              className="inline-flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold px-5 py-3 rounded-xl transition-colors">
+              <ScanLine size={18} /> Escanear QR y calificar
+            </Link>
           </div>
 
           <p className="mt-6 text-xs text-slate-400 border-t border-slate-100 pt-3">

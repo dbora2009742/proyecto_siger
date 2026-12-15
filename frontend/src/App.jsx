@@ -18,6 +18,8 @@ import PerfilPage from './pages/responsable/PerfilPage'
 import AulaAmbientalPage from './pages/admin/educacion/AulaAmbientalPage'
 import MapaPage from './pages/publico/MapaPage'
 import ValorarPage from './pages/publico/ValorarPage'
+import EscanearPage from './pages/publico/EscanearPage'
+import AulaPage from './pages/publico/AulaPage'
 
 const Placeholder = ({ titulo }) => (
   <div className="flex items-center justify-center h-64">
@@ -33,8 +35,9 @@ function App() {
         <Route element={<PortalLayout />}>
           <Route index element={<InicioPage />} />
           <Route path="/mapa" element={<MapaPage />} />
-          <Route path="/aula" element={<EnConstruccionPage titulo="Aula Ambiental" />} />
+          <Route path="/aula" element={<AulaPage />} />
           <Route path="/valorar/:codigo" element={<ValorarPage />} />
+          <Route path="/escanear" element={<EscanearPage />} />
         </Route>
 
         <Route path="/login" element={<LoginPage />} />

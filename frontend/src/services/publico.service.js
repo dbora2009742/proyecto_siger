@@ -20,3 +20,8 @@ export const getQrPublico = (codigo) => http.get(`/publico/qr/${encodeURICompone
 
 export const enviarValoracionPublica = (payload) => http.post('/publico/valoraciones', payload)
 
+export const getAulaPublico = (params = {}) => http.get('/publico/aula', { params })
+
+export const registrarVistaAula = (id) => http.post(`/publico/aula/${id}/vista`)
+
+
