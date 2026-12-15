@@ -18,6 +18,7 @@ import serviciosRoutes from './routes/servicios.routes.js'
 import seguimientoRoutes from './routes/seguimiento.routes.js'
 import recursosRoutes from './routes/recursos.routes.js'
 import publicoRoutes from './routes/publico.routes.js'
+import pesajesRoutes from './routes/pesajes.routes.js'
 
 dotenv.config()
 
@@ -46,6 +47,7 @@ app.use('/api/servicios', serviciosRoutes)
 app.use('/api/seguimiento', seguimientoRoutes)
 app.use('/api/recursos', recursosRoutes)
 app.use('/api/publico', publicoRoutes)
+app.use('/api/pesajes', pesajesRoutes)
 
 app.get('/api/health', (req, res) => {
   res.json({

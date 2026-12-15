@@ -20,6 +20,8 @@ import MapaPage from './pages/publico/MapaPage'
 import ValorarPage from './pages/publico/ValorarPage'
 import EscanearPage from './pages/publico/EscanearPage'
 import AulaPage from './pages/publico/AulaPage'
+import BalanzaLayout from './components/layout/BalanzaLayout'
+import BalanzaPage from './pages/balanza/BalanzaPage'
 
 const Placeholder = ({ titulo }) => (
   <div className="flex items-center justify-center h-64">
@@ -65,6 +67,13 @@ function App() {
             <Route path="/mi-ruta/servicio/:id" element={<RecorridoPage />} />
             <Route path="/mi-ruta/incidencias" element={<IncidenciasPage />} />
             <Route path="/mi-ruta/perfil" element={<PerfilPage />} />
+          </Route>
+        </Route>
+
+                {/* Operador de balanza */}
+        <Route element={<RutaProtegida roles={['OPERADOR_BALANZA']} />}>
+          <Route element={<BalanzaLayout />}>
+            <Route path="/balanza" element={<BalanzaPage />} />
           </Route>
         </Route>
 

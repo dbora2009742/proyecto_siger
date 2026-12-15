@@ -1,6 +1,7 @@
 export const RUTA_INICIO = {
   ADMIN_FISCALIZADOR: '/usuarios',
   RESPONSABLE_RUTA: '/mi-ruta',
+  OPERADOR_BALANZA: '/balanza',
 }
 
 export const rutaInicio = (rol) => RUTA_INICIO[rol] ?? '/login'
