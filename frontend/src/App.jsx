@@ -22,6 +22,9 @@ import EscanearPage from './pages/publico/EscanearPage'
 import AulaPage from './pages/publico/AulaPage'
 import BalanzaLayout from './components/layout/BalanzaLayout'
 import BalanzaPage from './pages/balanza/BalanzaPage'
+import PesajesAdminPage from './pages/admin/pesajes/PesajesAdminPage'
+import FiscalizacionPage from './pages/admin/fiscalizacion/FiscalizacionPage'
+import ReportesPage from './pages/admin/reportes/ReportesPage'
 
 const Placeholder = ({ titulo }) => (
   <div className="flex items-center justify-center h-64">
@@ -53,9 +56,9 @@ function App() {
             <Route path="/mobiliario"    element={<MobiliarioPage />} />
             <Route path="/flota"         element={<RecursosPage />} />
             <Route path="/rutas"         element={<RutasPage />} />
-            <Route path="/pesajes"       element={<Placeholder titulo="Pesajes" />} />
-            <Route path="/fiscalizacion" element={<Placeholder titulo="Fiscalización" />} />
-            <Route path="/reportes"      element={<Placeholder titulo="Reportes" />} />
+            <Route path="/pesajes"       element={<PesajesAdminPage />} />
+            <Route path="/fiscalizacion" element={<FiscalizacionPage />}/>
+            <Route path="/reportes"      element={<ReportesPage />} />
             <Route path="/educacion"     element={<AulaAmbientalPage />} />
           </Route>
         </Route>
