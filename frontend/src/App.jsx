@@ -25,6 +25,8 @@ import BalanzaPage from './pages/balanza/BalanzaPage'
 import PesajesAdminPage from './pages/admin/pesajes/PesajesAdminPage'
 import FiscalizacionPage from './pages/admin/fiscalizacion/FiscalizacionPage'
 import ReportesPage from './pages/admin/reportes/ReportesPage'
+import DashboardPage from './pages/admin/dashboard/DashboardPage'
+import SeguimientoPage from './pages/admin/seguimiento/SeguimientoPage'
 
 const Placeholder = ({ titulo }) => (
   <div className="flex items-center justify-center h-64">
@@ -50,7 +52,7 @@ function App() {
         {/* Administrador */}
         <Route element={<RutaProtegida roles={['ADMIN_FISCALIZADOR']} />}>
           <Route element={<MainLayout />}>
-            <Route path="/dashboard"     element={<Placeholder titulo="Dashboard" />} />
+            <Route path="/dashboard"     element={<DashboardPage />} />
             <Route path="/usuarios"      element={<UsuariosPage />} />
             <Route path="/zonificacion"  element={<ZonificacionPage />} />
             <Route path="/mobiliario"    element={<MobiliarioPage />} />
@@ -60,6 +62,8 @@ function App() {
             <Route path="/fiscalizacion" element={<FiscalizacionPage />}/>
             <Route path="/reportes"      element={<ReportesPage />} />
             <Route path="/educacion"     element={<AulaAmbientalPage />} />
+            <Route path="/seguimiento" element={<SeguimientoPage />} />
+
           </Route>
         </Route>
 
