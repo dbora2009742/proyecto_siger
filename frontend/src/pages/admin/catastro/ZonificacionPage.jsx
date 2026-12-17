@@ -22,6 +22,18 @@ const INPUT =
 
 const esMovil = () => window.matchMedia('(max-width: 1023px)').matches
 
+const NOMINATIM = 'https://nominatim.openstreetmap.org/search'
+// Recuadro alrededor de Puerto Maldonado: oeste, norte, este, sur
+const VIEWBOX = '-69.30,-12.50,-69.10,-12.70'
+
+// Expande abreviaturas comunes: "av 28 de julio" → "Avenida 28 de julio"
+const normalizarCalle = (q) =>
+  q
+    .trim()
+    .replace(/\bav\.?(?=\s)/gi, 'Avenida')
+    .replace(/\bjr\.?(?=\s)/gi, 'Jirón')
+    .replace(/\bpsje\.?(?=\s)/gi, 'Pasaje')
+
 /* ── Mantiene el mapa bien dibujado cuando cambia el tamaño de su contenedor ── */
 function AjustarTamano() {
   const map = useMap()
@@ -236,6 +248,60 @@ export default function ZonificacionPage() {
 
   const mapaRef  = useRef(null)
   const panelRef = useRef(null)
+  
+  // Buscador de calles
+  const [mapa, setMapa]               = useState(null)
+  const [busqueda, setBusqueda]       = useState('')
+  const [resultados, setResultados]   = useState([])
+  const [buscando, setBuscando]       = useState(false)
+  const [msgBusqueda, setMsgBusqueda] = useState('')
+  const marcadorBusqueda              = useRef(null)
+
+  const buscarCalle = async (e) => {
+    e.preventDefault()
+    const q = normalizarCalle(busqueda)
+    if (q.length < 3) return
+    setBuscando(true); setMsgBusqueda(''); setResultados([])
+    try {
+      const params = new URLSearchParams({
+        format: 'jsonv2', q, countrycodes: 'pe', viewbox: VIEWBOX,
+        bounded: '1', limit: '6', 'accept-language': 'es',
+      })
+      const res = await fetch(`${NOMINATIM}?${params}`)
+      if (!res.ok) throw new Error('busqueda')
+      const data = await res.json()
+      if (data.length === 0) setMsgBusqueda('Sin resultados. Prueba con otro nombre, por ejemplo "Avenida 28 de Julio".')
+      setResultados(data)
+    } catch {
+      setMsgBusqueda('No se pudo buscar. Revisa tu conexión.')
+    } finally {
+      setBuscando(false)
+    }
+  }
+
+  const irAResultado = (r) => {
+    if (!mapa) return
+    const lat = Number(r.lat)
+    const lng = Number(r.lon)
+    if (r.boundingbox) {
+      const [s, n, o, e] = r.boundingbox.map(Number)
+      mapa.fitBounds([[s, o], [n, e]], { maxZoom: 18 })
+    } else {
+      mapa.flyTo([lat, lng], 17)
+    }
+    marcadorBusqueda.current?.remove()
+    marcadorBusqueda.current = L.circleMarker([lat, lng], {
+      radius: 8, color: '#dc2626', fillColor: '#dc2626', fillOpacity: 0.35, weight: 2,
+    }).addTo(mapa)
+    setResultados([])
+  }
+
+  const limpiarBusqueda = () => {
+    marcadorBusqueda.current?.remove()
+    marcadorBusqueda.current = null
+    setBusqueda(''); setResultados([]); setMsgBusqueda('')
+  }
+
 
   const irA = (ref) => {
     if (!esMovil()) return
@@ -462,11 +528,10 @@ export default function ZonificacionPage() {
 
   /* ══════════════════════════════════════════════════════ */
   return (
-    <div className="flex flex-col gap-4 sm:gap-5 pt-1 px-3 sm:px-6 pb-6 min-h-full bg-slate-100">
-
+    <div className="flex flex-col gap-4 pt-1 px-3 sm:px-6 pb-6 min-h-full bg-slate-100">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-gradient-to-r from-emerald-50 to-teal-50 border border-emerald-200 rounded-xl px-4 sm:px-5 py-4">
-        <div className="flex items-center gap-3 sm:gap-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-gradient-to-r from-emerald-50 to-teal-50 border border-emerald-200 rounded-xl px-4 sm:px-5 py-4">
+        <div className="flex items-center gap-4 min-w-0">
           <div className="w-11 h-11 rounded-xl bg-teal-100 flex items-center justify-center shrink-0">
             <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
               <path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7z"
@@ -476,7 +541,7 @@ export default function ZonificacionPage() {
             </svg>
           </div>
           <div className="min-w-0">
-            <h1 className="text-sm sm:text-base font-extrabold text-slate-900 tracking-wide">ZONIFICACIÓN TERRITORIAL</h1>
+            <h1 className="text-sm sm:text-base font-extrabold text-slate-900 tracking-wide uppercase">Zonificación territorial</h1>
             <p className="text-xs text-slate-500 mt-0.5">Gestión de zonas macro y subzonas con georreferenciación en mapa interactivo</p>
           </div>
         </div>
@@ -502,9 +567,10 @@ export default function ZonificacionPage() {
         {/* Mapa */}
         <div
           ref={mapaRef}
-          className="relative w-full lg:flex-1 h-[60vh] min-h-[340px] lg:h-[560px] rounded-2xl overflow-hidden shadow border border-slate-200 scroll-mt-20"
+          className="relative isolate w-full lg:flex-1 h-[60vh] min-h-[340px] lg:h-[560px] rounded-xl overflow-hidden shadow-sm border border-slate-200 scroll-mt-20"
         >
           <MapContainer
+            ref={setMapa}
             center={[-12.5931, -69.1892]}
             zoom={13}
             style={{ height: '100%', width: '100%' }}
@@ -533,6 +599,39 @@ export default function ZonificacionPage() {
               onCancelar={cancelarDibujo}
             />
           </MapContainer>
+          
+          {/* Buscador de calles */}
+          <div className="absolute top-3 left-14 right-3 sm:right-auto sm:w-80 z-[1000]">
+            <form onSubmit={buscarCalle} className="flex gap-1.5 bg-white/95 backdrop-blur rounded-xl border border-slate-200 shadow p-1.5">
+              <input
+                value={busqueda}
+                onChange={(e) => setBusqueda(e.target.value)}
+                placeholder="Buscar calle… ej. Av 28 de Julio"
+                className="min-w-0 flex-1 px-2 py-1.5 text-base sm:text-xs text-slate-700 bg-transparent focus:outline-none"
+              />
+              {busqueda && (
+                <button type="button" onClick={limpiarBusqueda} aria-label="Limpiar"
+                  className="px-2 text-slate-400 hover:text-red-500 text-xs">✕</button>
+              )}
+              <button type="submit" disabled={buscando || busqueda.trim().length < 3}
+                className="px-3 rounded-lg bg-[#00b488] hover:bg-[#009e78] text-white text-xs font-bold disabled:opacity-50">
+                {buscando ? '…' : '🔍'}
+              </button>
+            </form>
+
+            {(resultados.length > 0 || msgBusqueda) && (
+              <div className="mt-1.5 bg-white rounded-xl border border-slate-200 shadow overflow-hidden">
+                {msgBusqueda && <p className="px-3 py-2 text-[11px] text-slate-500">{msgBusqueda}</p>}
+                {resultados.map((r) => (
+                  <button key={r.place_id} type="button" onClick={() => irAResultado(r)}
+                    className="block w-full text-left px-3 py-2 text-[11px] text-slate-700 hover:bg-emerald-50 border-b border-slate-100 last:border-0">
+                    <span className="font-bold">{r.name || r.display_name.split(',')[0]}</span>
+                    <span className="block text-slate-400 truncate">{r.display_name}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
 
           {/* Barra flotante de dibujo (fuera del MapContainer: sus clics no agregan puntos) */}
           {dibujando && (
@@ -571,7 +670,7 @@ export default function ZonificacionPage() {
         {modoPanel && (
           <div
             ref={panelRef}
-            className="w-full lg:w-80 lg:h-[560px] shrink-0 bg-white rounded-2xl border border-slate-200 shadow flex flex-col overflow-hidden scroll-mt-20"
+            className="w-full lg:w-80 lg:h-[560px] shrink-0 bg-white rounded-xl border border-slate-200 shadow-sm flex flex-col overflow-hidden scroll-mt-20"
           >
             {/* Cabecera */}
             <div className="px-5 pt-5 pb-4 border-b border-slate-100 shrink-0">
@@ -775,7 +874,7 @@ export default function ZonificacionPage() {
       </div>
 
       {/* Subzonas */}
-      <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
+        <div className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
         <div className="flex items-center justify-between px-4 sm:px-6 py-3 bg-slate-50 border-b border-slate-200">
           <span className="text-xs font-bold text-slate-500 tracking-wide uppercase">
             Subzonas registradas ({subzonas.length})

@@ -39,7 +39,7 @@ const TH = 'px-4 py-3 text-[11px] font-semibold uppercase tracking-wide text-sla
 
 function Tarjeta({ titulo, valor, punto }) {
   return (
-    <div className="bg-white rounded-xl shadow-sm border border-slate-100 px-4 py-3">
+    <div className="bg-white rounded-xl shadow-sm border border-slate-200 px-4 py-3">
       <div className="flex items-center gap-2 text-xs text-slate-500">
         <span className={`w-2 h-2 rounded-full ${punto}`} />
         {titulo}
@@ -123,17 +123,17 @@ export default function PesajesAdminPage() {
   const totalPaginas = Math.max(1, Math.ceil((r?.total_registros ?? 0) / LIMITE))
 
   return (
-    <div className="px-3 sm:px-6 lg:px-6 py-1 flex flex-col gap-4">
-      {/* Banner */}
-      <div className="flex items-center gap-3 bg-emerald-50 border border-emerald-100 rounded-2xl px-4 py-3 shadow-sm">
-        <div className="w-11 h-11 rounded-xl bg-emerald-100 text-teal-700 flex items-center justify-center shrink-0">
+        <div className="flex flex-col gap-4 pt-1 px-3 sm:px-6 pb-6 min-h-full bg-slate-100">
+      {/* Encabezado */}
+      <div className="flex items-center gap-4 bg-gradient-to-r from-emerald-50 to-teal-50 border border-emerald-200 rounded-xl px-4 sm:px-5 py-4">
+        <div className="w-11 h-11 rounded-xl bg-teal-100 text-[#00b488] flex items-center justify-center shrink-0">
           <Scale size={22} />
         </div>
-        <div>
-          <h1 className="text-sm font-extrabold uppercase tracking-wide text-slate-800">
+        <div className="min-w-0">
+          <h1 className="text-sm sm:text-base font-extrabold text-slate-900 tracking-wide uppercase">
             Pesajes en balanza
           </h1>
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-slate-500 mt-0.5">
             Historial de descargas, toneladas netas y anulaciones
           </p>
         </div>
@@ -152,7 +152,7 @@ export default function PesajesAdminPage() {
       )}
 
       {/* Filtros */}
-      <div className="bg-white rounded-xl shadow-sm border border-slate-100 p-3 flex flex-wrap items-center gap-2">
+      <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-3 flex flex-wrap items-center gap-2">
         <input type="date" value={desde} max={hasta || undefined}
           onChange={cambiar(setDesde)} className={CAMPO} aria-label="Desde" />
         <span className="text-slate-300 text-sm">→</span>
@@ -182,7 +182,7 @@ export default function PesajesAdminPage() {
       )}
 
       {/* Tabla */}
-      <div className="bg-white rounded-xl shadow-sm border border-slate-100 overflow-hidden">
+      <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead className="border-b border-slate-100">

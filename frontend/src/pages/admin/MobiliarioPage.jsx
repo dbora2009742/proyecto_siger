@@ -70,6 +70,17 @@ const INPUT =
 
 const esMovil = () => window.matchMedia('(max-width: 1023px)').matches
 
+const NOMINATIM = 'https://nominatim.openstreetmap.org/search'
+// Recuadro alrededor de Puerto Maldonado: oeste, norte, este, sur
+const VIEWBOX = '-69.30,-12.50,-69.10,-12.70'
+
+const normalizarCalle = (q) =>
+  q
+    .trim()
+    .replace(/\bav\.?(?=\s)/gi, 'Avenida')
+    .replace(/\bjr\.?(?=\s)/gi, 'Jirón')
+    .replace(/\bpsje\.?(?=\s)/gi, 'Pasaje')
+
 /* ── Punto dentro de polígono (ray casting). ring = [[lng, lat], ...] ── */
 function puntoEnPoligono(lat, lng, geojson) {
   const ring = geojson?.coordinates?.[0]
@@ -168,6 +179,60 @@ export default function MobiliarioPage() {
 
   const panelRef  = useRef(null)
   const qrWrapRef = useRef(null)
+
+  // Buscador de calles
+  const [mapa, setMapa]               = useState(null)
+  const [busqueda, setBusqueda]       = useState('')
+  const [resultados, setResultados]   = useState([])
+  const [buscando, setBuscando]       = useState(false)
+  const [msgBusqueda, setMsgBusqueda] = useState('')
+  const marcadorBusqueda              = useRef(null)
+
+  const buscarCalle = async (e) => {
+    e.preventDefault()
+    const q = normalizarCalle(busqueda)
+    if (q.length < 3) return
+    setBuscando(true); setMsgBusqueda(''); setResultados([])
+    try {
+      const params = new URLSearchParams({
+        format: 'jsonv2', q, countrycodes: 'pe', viewbox: VIEWBOX,
+        bounded: '1', limit: '6', 'accept-language': 'es',
+      })
+      const res = await fetch(`${NOMINATIM}?${params}`)
+      if (!res.ok) throw new Error('busqueda')
+      const data = await res.json()
+      if (data.length === 0) setMsgBusqueda('Sin resultados. Prueba con otro nombre, por ejemplo "Avenida 28 de Julio".')
+      setResultados(data)
+    } catch {
+      setMsgBusqueda('No se pudo buscar. Revisa tu conexión.')
+    } finally {
+      setBuscando(false)
+    }
+  }
+
+  const irAResultado = (r) => {
+    if (!mapa) return
+    const lat = Number(r.lat)
+    const lng = Number(r.lon)
+    if (r.boundingbox) {
+      const [s, n, o, e] = r.boundingbox.map(Number)
+      mapa.fitBounds([[s, o], [n, e]], { maxZoom: 18 })
+    } else {
+      mapa.flyTo([lat, lng], 17)
+    }
+    marcadorBusqueda.current?.remove()
+    marcadorBusqueda.current = L.circleMarker([lat, lng], {
+      radius: 8, color: '#dc2626', fillColor: '#dc2626', fillOpacity: 0.35, weight: 2,
+    }).addTo(mapa)
+    setResultados([])
+  }
+
+  const limpiarBusqueda = () => {
+    marcadorBusqueda.current?.remove()
+    marcadorBusqueda.current = null
+    setBusqueda(''); setResultados([]); setMsgBusqueda('')
+  }
+
 
   const cargarDatos = useCallback(async () => {
     try {
@@ -355,7 +420,7 @@ export default function MobiliarioPage() {
      RENDER
   ══════════════════════════════════════════════════════════ */
   return (
-    <div className="min-h-screen bg-slate-100 px-3 sm:px-6 pt-2 pb-6 space-y-4 sm:space-y-6">
+      <div className="flex flex-col gap-4 pt-1 px-3 sm:px-6 pb-6 min-h-full bg-slate-100">
 
       {/* Estilos de impresión: solo se imprime la etiqueta del QR */}
       <style>{`
@@ -368,12 +433,12 @@ export default function MobiliarioPage() {
       `}</style>
 
       {/* ── Encabezado ── */}
-      <div className="bg-gradient-to-r from-emerald-50 to-teal-50 border border-emerald-100 rounded-2xl px-4 sm:px-6 py-4 sm:py-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="flex items-center gap-3 sm:gap-4">
-          <div className="w-12 h-12 rounded-xl bg-teal-100 flex items-center justify-center text-2xl shrink-0">🗑️</div>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-gradient-to-r from-emerald-50 to-teal-50 border border-emerald-200 rounded-xl px-4 sm:px-5 py-4">
+        <div className="flex items-center gap-4 min-w-0">
+          <div className="w-11 h-11 rounded-xl bg-teal-100 flex items-center justify-center text-2xl shrink-0">🗑️</div>
           <div className="min-w-0">
-            <h1 className="text-base sm:text-lg font-extrabold text-slate-800">Tachos y Mobiliario Georreferenciado</h1>
-            <p className="text-xs sm:text-sm text-slate-500">Fijación de coordenadas en vía pública · UUID automático · CU-CAT-02</p>
+            <h1 className="text-sm sm:text-base font-extrabold text-slate-900 tracking-wide uppercase">Tachos y Mobiliario Georreferenciado</h1>
+            <p className="text-xs text-slate-500 mt-0.5">Fijación de coordenadas en vía pública · UUID automático · CU-CAT-02</p>
           </div>
         </div>
         <div className="flex items-center justify-between sm:justify-end gap-3">
@@ -453,10 +518,10 @@ export default function MobiliarioPage() {
       )}
 
       {/* ── Workspace: mapa + panel ── */}
-      <div className="flex flex-col lg:flex-row gap-4 lg:gap-5">
+      <div className="flex flex-col lg:flex-row gap-4">
 
         {/* ── Mapa ── */}
-        <div className="w-full lg:flex-1 h-[70vh] min-h-[420px] lg:h-[560px] bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden flex flex-col">
+        <div className="relative isolate w-full lg:flex-1 h-[70vh] min-h-[420px] lg:h-[560px] bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden flex flex-col">
           <div className="flex flex-wrap items-center gap-2 sm:gap-3 px-3 sm:px-4 py-3 border-b border-slate-100 bg-white shrink-0">
             <span className="text-xs font-semibold text-slate-500 uppercase tracking-wide">Ver subzona:</span>
             <select
@@ -484,10 +549,12 @@ export default function MobiliarioPage() {
             )}
           </div>
 
-          <div className="flex-1 min-h-0">
+          <div className="relative flex-1 min-h-0">
             <MapContainer
+              ref={setMapa}
               center={[-12.5931, -69.1892]}
               zoom={14}
+
               style={{ height: '100%', width: '100%' }}
               zoomControl={false}
             >
@@ -567,6 +634,40 @@ export default function MobiliarioPage() {
 
               <CapturaClic modoCaptura={modoCaptura} onClic={handleClicMapa} />
             </MapContainer>
+
+            {/* Buscador de calles */}
+            <div className="absolute top-3 left-3 right-16 sm:right-auto sm:w-80 z-[1000]">
+              <form onSubmit={buscarCalle} className="flex gap-1.5 bg-white/95 backdrop-blur rounded-xl border border-slate-200 shadow p-1.5">
+                <input
+                  value={busqueda}
+                  onChange={(e) => setBusqueda(e.target.value)}
+                  placeholder="Buscar calle… ej. Av 28 de Julio"
+                  className="min-w-0 flex-1 px-2 py-1.5 text-base sm:text-xs text-slate-700 bg-transparent focus:outline-none"
+                />
+                {busqueda && (
+                  <button type="button" onClick={limpiarBusqueda} aria-label="Limpiar"
+                    className="px-2 text-slate-400 hover:text-red-500 text-xs">✕</button>
+                )}
+                <button type="submit" disabled={buscando || busqueda.trim().length < 3}
+                  className="px-3 rounded-lg bg-[#00b488] hover:bg-[#009e78] text-white text-xs font-bold disabled:opacity-50">
+                  {buscando ? '…' : '🔍'}
+                </button>
+              </form>
+
+              {(resultados.length > 0 || msgBusqueda) && (
+                <div className="mt-1.5 bg-white rounded-xl border border-slate-200 shadow overflow-hidden">
+                  {msgBusqueda && <p className="px-3 py-2 text-[11px] text-slate-500">{msgBusqueda}</p>}
+                  {resultados.map((r) => (
+                    <button key={r.place_id} type="button" onClick={() => irAResultado(r)}
+                      className="block w-full text-left px-3 py-2 text-[11px] text-slate-700 hover:bg-emerald-50 border-b border-slate-100 last:border-0">
+                      <span className="font-bold">{r.name || r.display_name.split(',')[0]}</span>
+                      <span className="block text-slate-400 truncate">{r.display_name}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
           </div>
         </div>
 
@@ -574,7 +675,7 @@ export default function MobiliarioPage() {
         {form && (
           <div
             ref={panelRef}
-            className="w-full lg:w-80 lg:max-h-[560px] shrink-0 bg-white rounded-2xl shadow-sm border border-slate-200 flex flex-col lg:overflow-y-auto scroll-mt-20"
+            className="w-full lg:w-80 lg:max-h-[560px] shrink-0 bg-white rounded-xl shadow-sm border border-slate-200 flex flex-col lg:overflow-y-auto scroll-mt-20"
           >
             <div className="px-5 pt-4 pb-3 border-b border-slate-100">
               <div className="flex items-start justify-between gap-2">
@@ -761,7 +862,7 @@ export default function MobiliarioPage() {
       </div>
 
       {/* ── Inventario ── */}
-      <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+       <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
         <div className="px-4 sm:px-6 py-4 border-b border-slate-100 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <h2 className="font-extrabold text-slate-800 text-sm uppercase tracking-wide">
             Inventario de Tachos y Contenedores Urbanos

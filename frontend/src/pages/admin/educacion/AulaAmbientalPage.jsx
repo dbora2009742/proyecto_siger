@@ -130,15 +130,15 @@ export default function AulaAmbientalPage() {
   const publicados = recursos.filter((r) => r.publicado).length
 
   return (
-    <div className="min-h-screen bg-slate-100 px-3 sm:px-6 pt-2 pb-6 space-y-4 sm:space-y-6">
+    <div className="flex flex-col gap-4 pt-1 px-3 sm:px-6 pb-6 min-h-full bg-slate-100">
 
       {/* Encabezado */}
-      <div className="bg-gradient-to-r from-emerald-50 to-teal-50 border border-emerald-100 rounded-2xl px-4 sm:px-6 py-4 sm:py-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="flex items-center gap-3 sm:gap-4">
-          <div className="w-12 h-12 rounded-xl bg-teal-100 flex items-center justify-center text-2xl shrink-0">🌱</div>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-gradient-to-r from-emerald-50 to-teal-50 border border-emerald-200 rounded-xl px-4 sm:px-5 py-4">
+        <div className="flex items-center gap-4 min-w-0">
+          <div className="w-11 h-11 rounded-xl bg-teal-100 flex items-center justify-center text-2xl shrink-0">🌱</div>
           <div className="min-w-0">
-            <h1 className="text-base sm:text-lg font-extrabold text-slate-800">Aula Ambiental</h1>
-            <p className="text-xs sm:text-sm text-slate-500">Material educativo para el ciudadano · Segregación, compostaje y reciclaje</p>
+            <h1 className="text-sm sm:text-base font-extrabold text-slate-900 tracking-wide uppercase">Aula Ambiental</h1>
+            <p className="text-xs text-slate-500 mt-0.5">Material educativo para el ciudadano · Segregación, compostaje y reciclaje</p>
           </div>
         </div>
         <div className="flex items-center justify-between sm:justify-end gap-3">
@@ -165,7 +165,7 @@ export default function AulaAmbientalPage() {
       )}
 
       {/* Filtros */}
-      <div className="bg-white rounded-2xl shadow-sm border border-slate-200 px-4 py-3 flex flex-col sm:flex-row gap-2 sm:gap-3">
+        <div className="bg-white rounded-xl shadow-sm border border-slate-200 px-4 py-3 flex flex-col sm:flex-row gap-2 sm:gap-3">
         <input value={buscar} onChange={(e) => setBuscar(e.target.value)} placeholder="Buscar por título…"
           className="border border-slate-200 rounded-lg px-3 py-2 sm:py-1.5 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-emerald-400 sm:w-64" />
         <select value={filtroCat} onChange={(e) => setFiltroCat(e.target.value)}
@@ -179,13 +179,13 @@ export default function AulaAmbientalPage() {
       {cargando ? (
         <div className="text-center py-10 text-slate-400 text-sm">Cargando recursos…</div>
       ) : recursos.length === 0 ? (
-        <div className="bg-white rounded-2xl border border-slate-200 text-center py-12 text-slate-400 text-sm">
+        <div className="bg-white rounded-xl border border-slate-200 text-center py-12 text-slate-400 text-sm">
           {filtroCat || buscar ? 'Ningún recurso coincide con el filtro.' : 'Aún no hay recursos. Crea el primero con “Nuevo recurso”.'}
         </div>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
           {recursos.map((r) => (
-            <div key={r.id_recurso} className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden flex flex-col">
+              <div key={r.id_recurso} className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden flex flex-col">
               <div className="relative h-40 bg-slate-100">
                 {r.imagen_portada_url ? (
   <img
