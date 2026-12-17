@@ -107,7 +107,7 @@ export default function MapaPage() {
 
   useEffect(() => {
     cargarCamiones()
-    const t = setInterval(cargarCamiones, 30000) // camiones cada 30 s
+    const t = setInterval(cargarCamiones, 10000) // camiones cada 10 s
     return () => clearInterval(t)
   }, [cargarCamiones])
 
