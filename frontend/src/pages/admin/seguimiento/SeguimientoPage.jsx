@@ -4,6 +4,7 @@ import { Activity, AlertTriangle, CheckCircle2, Clock, RefreshCw, X, Eye, Octago
 import { getSeguimiento, finalizarForzado } from '../../../services/seguimiento.service'
 import { getIncidencias, urlFoto } from '../../../services/servicios.service'
 import MapaServicio from '../../../components/map/MapaServicio'
+import { useSearchParams } from 'react-router-dom'
 
 const REFRESCO_MS = 30000
 
@@ -167,9 +168,10 @@ function ModalDetalle({ servicio, onCerrar }) {
 }
 
 export default function SeguimientoPage() {
-  const [fecha, setFecha] = useState(hoyLima())
+  const [params] = useSearchParams()
+  const [fecha, setFecha] = useState(params.get('fecha') || hoyLima())
   const [turno, setTurno] = useState('')
-  const [estado, setEstado] = useState('')
+  const [estado, setEstado] = useState(params.get('estado') || '')
   const [datos, setDatos] = useState(null)
   const [cargando, setCargando] = useState(true)
   const [error, setError] = useState('')
