@@ -151,11 +151,11 @@ export default function UsuariosPage() {
     'w-full text-xs border border-slate-200 rounded-lg px-3 py-2 bg-slate-50 text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#00b488]'
 
   return (
-    <div className="flex flex-col gap-4 lg:gap-5 min-w-0">
+      <div className="flex flex-col gap-4 pt-1 px-3 sm:px-6 pb-6 min-h-full bg-slate-100 min-w-0">
 
       {/* ── Header del módulo ── */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 bg-gradient-to-r from-emerald-50 to-teal-50 border border-emerald-200 rounded-xl px-4 lg:px-5 py-4">
-        <div className="flex items-center gap-3 lg:gap-4 min-w-0">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 bg-gradient-to-r from-emerald-50 to-teal-50 border border-emerald-200 rounded-xl px-4 sm:px-5 py-4">
+          <div className="flex items-center gap-4 min-w-0">
           <div className="w-11 h-11 rounded-xl bg-teal-100 flex items-center justify-center shrink-0">
             <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
               <circle cx="9" cy="7" r="4" stroke="#00b488" strokeWidth="2"/>
@@ -164,7 +164,8 @@ export default function UsuariosPage() {
             </svg>
           </div>
           <div className="min-w-0">
-            <h1 className="text-sm sm:text-base font-extrabold text-slate-900 tracking-wide leading-snug">
+            <h1 className="text-sm sm:text-base font-extrabold text-slate-900 tracking-wide uppercase leading-snug">
+
               GESTIÓN DE USUARIOS, ROLES Y AUDITORÍA
             </h1>
             <p className="text-xs text-slate-500 mt-0.5">
@@ -239,8 +240,7 @@ export default function UsuariosPage() {
 
       {/* ── Usuarios ── */}
       {tab === 'usuarios' && (
-        <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
-
+          <div className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
           {loading ? (
             <div className="py-16 text-center text-slate-400 text-sm">Cargando usuarios...</div>
           ) : usuarios.length === 0 ? (

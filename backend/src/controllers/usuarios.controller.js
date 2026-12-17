@@ -7,7 +7,7 @@ const CATEGORIAS_LICENCIA = ['A-IIIa', 'A-IIIb', 'A-IIIc']
 
 const REGEX_DNI = /^\d{8}$/
 const REGEX_CORREO = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
-const REGEX_TELEFONO = /^\d{6,15}$/
+const REGEX_TELEFONO = /^9\d{8}$/
 
 // Límites según el esquema de la BD
 const MAX_NOMBRE = 150
@@ -52,7 +52,7 @@ const validarBasicos = ({ nombres_apellidos, dni, correo, telefono, rol }, passw
   if (!REGEX_DNI.test(dni)) return 'El DNI debe tener exactamente 8 dígitos'
   if (!REGEX_CORREO.test(correo)) return 'El correo no es válido'
   if (correo.length > MAX_CORREO) return `El correo admite máximo ${MAX_CORREO} caracteres`
-  if (telefono && !REGEX_TELEFONO.test(telefono)) return 'El teléfono debe tener entre 6 y 15 dígitos'
+  if (telefono && !REGEX_TELEFONO.test(telefono)) return 'El teléfono debe tener 9 dígitos y empezar con 9'
   if (!ROLES_VALIDOS.includes(rol)) return 'El rol no es válido'
   if (passwordObligatoria && !password) return 'La contraseña es obligatoria'
   if (password && String(password).length < 8) return 'La contraseña debe tener mínimo 8 caracteres'

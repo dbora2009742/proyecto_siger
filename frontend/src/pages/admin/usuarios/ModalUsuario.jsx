@@ -149,6 +149,8 @@ export default function ModalUsuario({ usuario, onClose, onGuardado }) {
                 placeholder="47829105"
                 maxLength={8}
                 inputMode="numeric"
+                autoComplete="off"
+                onInput={(e) => { e.target.value = e.target.value.replace(/\D/g, '').slice(0, 8) }}
                 className={`${inputClass} font-mono`}
               />
               {errors.dni && <p className="text-red-500 text-xs mt-1">{errors.dni.message}</p>}
@@ -159,13 +161,16 @@ export default function ModalUsuario({ usuario, onClose, onGuardado }) {
               </label>
               <input
                 {...register('telefono', {
-                  pattern: { value: /^\d{6,15}$/, message: 'Solo dígitos, entre 6 y 15' }
+                  pattern: { value: /^9\d{8}$/, message: 'Debe tener 9 dígitos y empezar con 9' }
                 })}
                 placeholder="982000000"
-                maxLength={15}
-                inputMode="tel"
+                maxLength={9}
+                inputMode="numeric"
+                autoComplete="off"
+                onInput={(e) => { e.target.value = e.target.value.replace(/\D/g, '').slice(0, 9) }}
                 className={`${inputClass} font-mono`}
               />
+
               {errors.telefono && <p className="text-red-500 text-xs mt-1">{errors.telefono.message}</p>}
             </div>
           </div>

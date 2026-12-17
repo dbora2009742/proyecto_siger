@@ -24,8 +24,8 @@ const crearEsquemaUsuario = (passwordObligatoria) =>
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(correo)) error('correo', 'El correo no es válido')
     else if (correo.length > 120) error('correo', 'El correo admite máximo 120 caracteres')
 
-    if (telefono && !/^\d{6,15}$/.test(telefono)) {
-      error('telefono', 'El teléfono debe tener entre 6 y 15 dígitos')
+    if (telefono && !/^9\d{8}$/.test(telefono)) {
+      error('telefono', 'El teléfono debe tener 9 dígitos y empezar con 9')
     }
 
     if (!ROLES.includes(d.rol)) error('rol', 'El rol no es válido')
