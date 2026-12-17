@@ -277,6 +277,19 @@ export const iniciarServicio = async (req, res) => {
       if (otro)
         throw new ErrorNegocio(409, 'Ya hay otro servicio en curso con este responsable o vehículo. Finalízalo primero.')
 
+      // El odómetro no retrocede: el km inicial no puede ser menor al último km final del vehículo.
+      const { rows: [previo] } = await client.query(
+        `SELECT km_final FROM servicio_diario
+          WHERE id_vehiculo = $1 AND estado_servicio = 'FINALIZADO' AND km_final IS NOT NULL
+       ORDER BY hora_fin DESC, id_servicio DESC LIMIT 1`,
+        [s.id_vehiculo]
+      )
+      if (previo && km < previo.km_final)
+        throw new ErrorNegocio(
+          400,
+          `El km inicial (${km}) no puede ser menor al último km registrado de este vehículo (${previo.km_final}).`
+        )
+
       const { rows: [act] } = await client.query(
         `UPDATE servicio_diario
             SET estado_servicio = 'EN_CURSO', hora_inicio = now(), km_inicial = $1,
@@ -545,22 +558,31 @@ export const getIncidenciasServicio = async (req, res) => {
 
 
 /* POST /api/servicios/:id/finalizar   Body: { km_final, galones_combustible } */
+const KM_MAX_POR_SERVICIO = 500
+
 export const finalizarServicio = async (req, res) => {
   const id = aEntero(req.params.id)
   if (!id) return responder(res, 400, 'ID inválido.')
   const km = kmValido(req.body?.km_final)
   if (km === null) return responder(res, 400, 'Ingresa el kilometraje final (número entero, 0 o más).')
   const galones = Number(req.body?.galones_combustible)
-  if (!Number.isFinite(galones) || galones < 0 || galones > 9999)
-    return responder(res, 400, 'Ingresa los galones de combustible (0 o más).')
+  if (!Number.isFinite(galones) || galones <= 0 || galones > 9999)
+    return responder(res, 400, 'Ingresa los galones de combustible (mayor que 0).')
 
   try {
     const r = await transaccion(async (client) => {
       const s = await cargarServicioOperable(client, req, id)
       if (s.estado_servicio !== 'EN_CURSO')
         throw new ErrorNegocio(409, `Solo se finaliza un servicio en curso. Estado actual: ${s.estado_servicio}.`)
-      if (s.km_inicial != null && km < s.km_inicial)
-        throw new ErrorNegocio(400, `El km final (${km}) no puede ser menor al inicial (${s.km_inicial}).`)
+      if (s.km_inicial != null) {
+        if (km <= s.km_inicial)
+          throw new ErrorNegocio(400, `El km final (${km}) debe ser mayor al inicial (${s.km_inicial}).`)
+        if (km - s.km_inicial > KM_MAX_POR_SERVICIO)
+          throw new ErrorNegocio(
+            400,
+            `El recorrido (${km - s.km_inicial} km) supera el máximo permitido de ${KM_MAX_POR_SERVICIO} km. Revisa el dato.`
+          )
+      }
 
       const pendientes = await contarPendientes(client, s)
       if (pendientes > 0)
