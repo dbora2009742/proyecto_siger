@@ -1,11 +1,12 @@
 import { useState } from 'react'
-import { NavLink, useNavigate } from 'react-router-dom'
+import { NavLink } from 'react-router-dom'
 import {
   LayoutDashboard, Users, Map, Trash2, Truck,
   Route, Scale, ClipboardList, BarChart2, BookOpen, LogOut,
   ChevronLeft, X
 } from 'lucide-react'
 import logo from '../../assets/logo.png'
+import { cerrarSesion } from '../../utils/roles'
 
 const menu = [
   { label: 'Dashboard',            icon: LayoutDashboard, path: '/dashboard' },
@@ -26,13 +27,11 @@ export default function Sidebar({
   mobileOpen = false,
   onCloseMobile,
 }) {
-  const navigate = useNavigate()
+  
   const [tooltip, setTooltip] = useState(null) // { label, top }
 
-  const handleLogout = () => {
-    localStorage.removeItem('token')
-    localStorage.removeItem('usuario')
-    navigate('/login')
+    const handleLogout = () => {
+    cerrarSesion()
   }
 
   // Tooltip solo cuando el sidebar está colapsado (desktop).

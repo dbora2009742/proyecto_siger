@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useOutletContext } from 'react-router-dom'
 import { getServiciosHoy, iniciarServicio } from '../../services/servicios.service'
+import { cerrarSesion } from '../../utils/roles'
 
 const ESTADO_UI = {
   PROGRAMADO:   { texto: 'Programado',   clase: 'bg-blue-100 text-blue-700' },
@@ -48,8 +49,7 @@ export default function MiRutaPage() {
       setError('')
     } catch (err) {
       if (err.response?.status === 401) {
-        localStorage.clear()
-        window.location.href = '/login'
+          cerrarSesion()
         return
       }
       setError(mensajeError(err, 'No se pudieron cargar tus servicios.'))

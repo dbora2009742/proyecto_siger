@@ -33,9 +33,8 @@ export default function ResponsableLayout() {
       const { data } = await getServiciosHoy()
       setServicios(data.data)
     } catch (err) {
-      if (err.response?.status === 401) {
-        localStorage.clear()
-        window.location.href = '/login'
+        if (err.response?.status === 401) {
+        cerrarSesion()
       }
     }
   }, [])

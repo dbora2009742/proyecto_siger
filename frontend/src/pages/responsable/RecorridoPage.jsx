@@ -5,6 +5,7 @@ import {
   getIncidencias, finalizarServicio,
 } from '../../services/servicios.service'
 import MapaServicio from '../../components/map/MapaServicio'
+import { cerrarSesion } from '../../utils/roles'
 
 
 /* ---------- utilidades ---------- */
@@ -127,8 +128,7 @@ export default function RecorridoPage() {
       setError('')
     } catch (err) {
       if (err.response?.status === 401) {
-        localStorage.clear()
-        window.location.href = '/login'
+          cerrarSesion()
         return
       }
       setError(mensajeError(err, 'No se pudo cargar el recorrido.'))

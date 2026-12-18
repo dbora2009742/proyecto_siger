@@ -3,7 +3,7 @@ import { useOutletContext } from 'react-router-dom'
 import {
   getServiciosHoy, getIncidencias, crearIncidencia, urlFoto,
 } from '../../services/servicios.service'
-
+import { cerrarSesion } from '../../utils/roles'
 const TIPOS = [
   { valor: 'VIA_BLOQUEADA',  texto: 'Vía bloqueada',  icono: '🚧' },
   { valor: 'FALLA_MECANICA', texto: 'Falla mecánica', icono: '🔧' },
@@ -91,8 +91,7 @@ export default function IncidenciasPage() {
       setError('')
     } catch (err) {
       if (err.response?.status === 401) {
-        localStorage.clear()
-        window.location.href = '/login'
+          cerrarSesion()
         return
       }
       setError(mensajeError(err, 'No se pudieron cargar las incidencias.'))
