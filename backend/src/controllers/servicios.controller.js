@@ -507,7 +507,7 @@ export const crearIncidencia = async (req, res) => {
       const s = await cargarServicioOperable(client, req, id)
       exigirEnCurso(s)
       const foto = req.file
-        ? `/uploads/incidencias/${req.file.filename}`
+        ? req.file.url
         : fotoOpcional(req.body?.foto_url)
       // Sin GPS en el envío, se usa la última ubicación conocida del servicio
       const { rows: [inc] } = await client.query(

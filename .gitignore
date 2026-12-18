@@ -22,3 +22,5 @@ backend/uploads/*
 
 # Ejemplo de variables
 !.env.example
+
+backend/uploads/

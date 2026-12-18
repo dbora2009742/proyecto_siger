@@ -30,7 +30,7 @@ export const actualizar = async (id, datos, portadaNueva) => {
 
     let portadaUrl = portadaNueva ?? actual.imagen_portada_url
   // Sin imagen subida por el admin: se intenta la vista previa del enlace
-  if (!portadaNueva && datos.enlace && !actual.imagen_portada_url?.startsWith('/uploads/')) {
+    if (!portadaNueva && datos.enlace && !/^(\/uploads\/|https:\/\/res\.cloudinary\.com\/)/.test(actual.imagen_portada_url ?? '')) {
     portadaUrl = (await obtenerMiniatura(datos.enlace)) ?? actual.imagen_portada_url
   }
 
