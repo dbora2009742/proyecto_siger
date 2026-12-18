@@ -1,1 +1,11 @@
 @import "tailwindcss";
+/* Ocultar barras de desplazamiento (el scroll sigue funcionando) */
+* {
+  scrollbar-width: none;       /* Firefox */
+  -ms-overflow-style: none;    /* Edge/IE antiguo */
+}
+
+*::-webkit-scrollbar {
+  display: none;               /* Chrome, Edge, Safari */
+}
+
