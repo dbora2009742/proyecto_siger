@@ -55,19 +55,29 @@ export default function LoginPage() {
         </p>
       </div>
 
-      {/* Panel derecho */}
+     {/* Panel derecho */}
       <div className="flex w-full md:w-1/2 items-center justify-center px-6 py-12 relative z-10">
-        <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md px-10 py-12">
+        <div className="w-full max-w-md">
 
-          {/* Logo visible solo en móvil */}
+          {/* Logo solo en móvil, fuera de la tarjeta */}
           <div className="flex flex-col items-center mb-6 md:hidden">
-            <img src={logo} alt="SIGER Logo" className="w-20 h-20 object-contain mb-2" />
-            <span className="text-gray-800 text-xl font-bold tracking-widest">SIGER</span>
+            <img
+              src={logo}
+              alt="SIGER Logo"
+              className="w-28 object-contain drop-shadow-lg mb-2"
+            />
+            <p className="text-white/60 text-center text-xs leading-relaxed max-w-xs">
+              Sistema Integrado de Gestión de<br />Residuos Sólidos
+            </p>
           </div>
 
-          <h1 className="text-2xl font-bold text-gray-800 text-center mb-2 tracking-wide">
-            INICIAR SESIÓN
-          </h1>
+          {/* Tarjeta */}
+          <div className="bg-white rounded-2xl shadow-2xl w-full px-10 py-12">
+
+            <h1 className="text-2xl font-bold text-gray-800 text-center mb-2 tracking-wide">
+              INICIAR SESIÓN
+            </h1>
+
           <p className="text-gray-400 text-sm text-center mb-8">
             Ingresa tus credenciales institucionales para acceder
           </p>
@@ -126,9 +136,10 @@ export default function LoginPage() {
             </button>
 
           </form>
-        </div>
-      </div>
+        </div>   {/* cierra la tarjeta */}
+        </div>     {/* cierra max-w-md */}
+      </div>       {/* cierra el panel derecho */}
 
-    </div>
+    </div>         
   )
 }
